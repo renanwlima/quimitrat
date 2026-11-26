@@ -1,10 +1,41 @@
-import React from 'react';
-import CarbonTextureCanvas from './CarbonTextureCanvas';
+import React, { useEffect } from 'react';
 import { CONTENT } from '../content';
+
+const PROVISIONAL_PHOTOS = {
+  granulado: {
+    src: '/provisorio/granulado.jpg',
+    width: 960,
+    height: 486,
+    alt: 'Carvão ativado granulado',
+  },
+  po: {
+    src: '/provisorio/po.webp',
+    width: 600,
+    height: 359,
+    alt: 'Carvão ativado em pó',
+  },
+  pellet: {
+    src: '/provisorio/pellet.jpg',
+    width: 700,
+    height: 420,
+    alt: 'Carvão ativado em pellet',
+  },
+};
 
 export default function LinesSection({ selectedLine, onSelectLine, onUseInQuote }) {
   const { lines } = CONTENT;
   const activeItem = lines.items.find((item) => item.id === selectedLine) || lines.items[0];
+
+  // Preload & decode all three format photos upfront so switching never flickers or stutters
+  useEffect(() => {
+    Object.values(PROVISIONAL_PHOTOS).forEach(({ src }) => {
+      const img = new Image();
+      img.src = src;
+      if (typeof img.decode === 'function') {
+        img.decode().catch(() => {});
+      }
+    });
+  }, []);
 
   const handleApplyToQuote = () => {
     if (onUseInQuote) onUseInQuote(activeItem.id);
@@ -53,7 +84,27 @@ export default function LinesSection({ selectedLine, onSelectLine, onUseInQuote 
           </div>
 
           <div className="qm-lines-visual">
-            <CarbonTextureCanvas lineId={activeItem.id} />
+            <figure className="qm-lines-photo-stage">
+              <div className="qm-lines-ground-shadow" aria-hidden="true" />
+              {lines.items.map((item) => {
+                const photo = PROVISIONAL_PHOTOS[item.id];
+                const isActive = item.id === activeItem.id;
+                return (
+                  <img
+                    key={item.id}
+                    src={photo.src}
+                    width={photo.width}
+                    height={photo.height}
+                    alt={photo.alt}
+                    loading="eager"
+                    decoding="async"
+                    aria-hidden={!isActive}
+                    className={`qm-lines-photo qm-lines-photo--${item.id}${isActive ? ' is-active' : ''}`}
+                  />
+                );
+              })}
+              <figcaption className="qm-lines-provisional-tag">Foto provisória</figcaption>
+            </figure>
           </div>
         </div>
       </div>

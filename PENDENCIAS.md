@@ -22,3 +22,7 @@ Lista de informações que ainda não foram confirmadas pela empresa e estão ma
 ## 4. Textos institucionais
 - [ ] Revisão final dos textos de **Nossa história**, **Objetivo**, **Visão** e **Valores**.
 - [ ] Definição da **política de prazos** de resposta para orçamentos.
+
+## 5. Fotos provisórias da seção "Linhas" — bloqueio de publicação
+- [ ] **Substituir obrigatoriamente as imagens provisórias de `public/provisorio/` (`granulado.jpg`, `po.webp` e `pellet.jpg`)** por fotografias próprias ou devidamente licenciadas antes da publicação.
+- [ ] **Não realizar deploy/publicação em produção** enquanto o site estiver utilizando essas imagens provisórias sem licença comercial.
