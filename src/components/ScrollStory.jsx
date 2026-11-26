@@ -16,12 +16,12 @@ function smoothstep(t) {
   return c * c * (3 - 2 * c);
 }
 
-// Steady full-opacity hold during the middle of each stage; smooth fade only on entry and exit
+// Steady full-opacity hold during almost the entire stage; quick clean fade inside clear framing plateau
 function stageEnvelope(progress, start, end) {
   if (progress < start || progress > end) return 0;
   const local = (progress - start) / Math.max(0.001, end - start);
-  const fadeIn = smoothstep(local / 0.16);
-  const fadeOut = smoothstep((1 - local) / 0.16);
+  const fadeIn = smoothstep(local / 0.11);
+  const fadeOut = smoothstep((1 - local) / 0.11);
   return Math.min(fadeIn, fadeOut);
 }
 
@@ -55,23 +55,29 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
     const computeCameraFromProgress = (p) => {
       const isMobile = typeof window !== 'undefined' && window.innerWidth < 720;
 
-      // Pure rigid camera panning/zooming keeping grains intact & >= 42% (desktop) / bottom 40% (mobile) clear
+      // Move bed as a rigid block to the opposite half BEFORE each phrase appears, and hold steady until phrase exits
       const keyframes = isMobile
         ? [
             { p: 0.0, x: 0.5, y: 0.5, zoom: 1.0 },
-            { p: 0.22, x: 0.36, y: 1.08, zoom: 1.15 },
-            { p: 0.44, x: 0.48, y: 1.09, zoom: 1.35 },
-            { p: 0.65, x: 0.46, y: 1.10, zoom: 1.80 },
-            { p: 0.84, x: 0.66, y: 1.08, zoom: 1.15 },
-            { p: 1.0, x: 0.68, y: 1.08, zoom: 1.10 },
+            { p: 0.06, x: 0.5, y: 0.5, zoom: 1.0 },
+            { p: 0.15, x: 0.36, y: 1.04, zoom: 1.12 },
+            { p: 0.34, x: 0.38, y: 1.05, zoom: 1.18 },
+            { p: 0.52, x: 0.44, y: 1.06, zoom: 1.28 },
+            { p: 0.67, x: 0.44, y: 1.06, zoom: 1.38 },
+            { p: 0.76, x: 0.66, y: 1.04, zoom: 1.12 },
+            { p: 0.89, x: 0.66, y: 1.04, zoom: 1.12 },
+            { p: 1.0, x: 0.66, y: 1.04, zoom: 1.10 },
           ]
         : [
             { p: 0.0, x: 0.5, y: 0.5, zoom: 1.0 },
-            { p: 0.22, x: 0.155, y: 0.5, zoom: 1.25 },
-            { p: 0.44, x: 0.165, y: 0.5, zoom: 1.55 },
-            { p: 0.65, x: 0.185, y: 0.5, zoom: 2.05 },
-            { p: 0.84, x: 0.85, y: 0.5, zoom: 1.25 },
-            { p: 1.0, x: 0.86, y: 0.5, zoom: 1.10 },
+            { p: 0.06, x: 0.5, y: 0.5, zoom: 1.0 },
+            { p: 0.15, x: 0.20, y: 0.5, zoom: 1.18 },
+            { p: 0.34, x: 0.20, y: 0.5, zoom: 1.24 },
+            { p: 0.52, x: 0.21, y: 0.5, zoom: 1.34 },
+            { p: 0.67, x: 0.22, y: 0.5, zoom: 1.46 },
+            { p: 0.76, x: 0.80, y: 0.5, zoom: 1.18 },
+            { p: 0.89, x: 0.80, y: 0.5, zoom: 1.18 },
+            { p: 1.0, x: 0.80, y: 0.5, zoom: 1.12 },
           ];
 
       let k0 = keyframes[0];
@@ -135,19 +141,19 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
 
   // Determine active stage for clean single-sentence captions
   let activeStageIdx = 0;
-  if (progress >= 0.9) activeStageIdx = 5;
-  else if (progress >= 0.75) activeStageIdx = 4;
-  else if (progress >= 0.55) activeStageIdx = 3;
-  else if (progress >= 0.36) activeStageIdx = 2;
-  else if (progress >= 0.16) activeStageIdx = 1;
+  if (progress >= 0.895) activeStageIdx = 5;
+  else if (progress >= 0.765) activeStageIdx = 4;
+  else if (progress >= 0.525) activeStageIdx = 3;
+  else if (progress >= 0.345) activeStageIdx = 2;
+  else if (progress >= 0.155) activeStageIdx = 1;
 
-  // Stage opacity envelopes: smooth fade on entry & exit, steady 100% opacity hold in the middle
+  // Stage opacity envelopes: appear ONLY once bed is settled on opposite half; exit BEFORE bed crosses
   const stageOpacities = [
-    activeStageIdx === 0 ? 1 : 0,
-    reducedMotion ? 0 : stageEnvelope(progress, 0.16, 0.36),
-    reducedMotion ? 0 : stageEnvelope(progress, 0.36, 0.55),
-    reducedMotion ? 0 : stageEnvelope(progress, 0.55, 0.75),
-    reducedMotion ? 0 : stageEnvelope(progress, 0.75, 0.90),
+    activeStageIdx === 0 ? clamp01(1 - smoothstep((progress - 0.05) / 0.04)) : 0,
+    reducedMotion ? 0 : stageEnvelope(progress, 0.16, 0.33),
+    reducedMotion ? 0 : stageEnvelope(progress, 0.35, 0.51),
+    reducedMotion ? 0 : stageEnvelope(progress, 0.53, 0.67),
+    reducedMotion ? 0 : stageEnvelope(progress, 0.77, 0.88),
     reducedMotion
       ? 0
       : clamp01(smoothstep((progress - 0.90) / 0.03) * clamp01(1 - (rawProgress - 0.76) / 0.05)),
@@ -155,10 +161,10 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
 
   const stageVerticalShift = (idx) => {
     if (idx < 1 || idx > 5) return 0;
-    const startMap = { 1: 0.16, 2: 0.36, 3: 0.55, 4: 0.75, 5: 0.90 };
-    const endMap = { 1: 0.36, 2: 0.55, 3: 0.75, 4: 0.90, 5: 1.00 };
+    const startMap = { 1: 0.16, 2: 0.35, 3: 0.53, 4: 0.77, 5: 0.90 };
+    const endMap = { 1: 0.33, 2: 0.51, 3: 0.67, 4: 0.88, 5: 1.00 };
     const local = clamp01((progress - startMap[idx]) / Math.max(0.01, endMap[idx] - startMap[idx]));
-    const enter = smoothstep(local / 0.16);
+    const enter = smoothstep(local / 0.11);
     return (1 - enter) * 14;
   };
 

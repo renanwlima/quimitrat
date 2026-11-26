@@ -80,7 +80,7 @@ export default function FiltrationCanvas({ cameraRef, introRef, onBedReady }) {
       elapsedSim += dt;
 
       const target = getTargetCam();
-      const camSmooth = 1 - Math.exp(-dt * 9.5);
+      const camSmooth = 1 - Math.exp(-dt * 16.0);
       currentCam.x += (target.x - currentCam.x) * camSmooth;
       currentCam.y += (target.y - currentCam.y) * camSmooth;
       currentCam.zoom += (target.zoom - currentCam.zoom) * camSmooth;

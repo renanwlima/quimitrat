@@ -85,7 +85,10 @@ export default function LinesSection({ selectedLine, onSelectLine, onUseInQuote 
 
           <div className="qm-lines-visual">
             <figure className="qm-lines-photo-stage">
-              <div className="qm-lines-ground-shadow" aria-hidden="true" />
+              <div
+                className={`qm-lines-ground-shadow${activeItem.id === 'granulado' ? ' is-hidden' : ''}`}
+                aria-hidden="true"
+              />
               {lines.items.map((item) => {
                 const photo = PROVISIONAL_PHOTOS[item.id];
                 const isActive = item.id === activeItem.id;
