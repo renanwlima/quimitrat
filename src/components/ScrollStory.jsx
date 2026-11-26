@@ -148,9 +148,6 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
         />
 
         <div className="qm-overlay-layer">
-          {/* Localized top-left subtle mist for hero headline contrast only */}
-          <div className="qm-hero-scrim" style={{ opacity: heroShown ? 1 : 0 }} />
-
           {/* Stage 0: Opening Hero */}
           <div
             className="qm-hero-float"

@@ -1,10 +1,10 @@
 /**
- * Quimitrat — 3D WebGL Interactive Showcase for Linhas (Granulado, Pó, Pellet)
+ * Quimitrat — Macro Product 3D WebGL Showcase for Linhas (Granulado, Pó, Pellet)
  * - Continuous studio cyclorama background (NO horizon line)
- * - Soft ambient floor shadow + projected ground contact shadows
- * - True 3D perspective camera with slow gentle turntable rotation + subtle cursor response
- * - Object-local micropore normal-mapping, directional lateral light & rim edge highlights
- * - 700 ms animated transitions between formats (bounce, powder stream, spinning pellets)
+ * - Macro framing (~80% viewport width across all 3 formats, zero edge clipping even during drop)
+ * - Solid multi-layer dense heaps with ground contact shadow anchored directly to base
+ * - Dark graphite material (not pure black) with lateral key light, fill, rim contour & pores
+ * - Pellet includes 4-ring beveled shoulders, slightly irregular broken ends, and extrusion streaks
  */
 
 const STUDIO_VERT = `
@@ -24,23 +24,23 @@ varying vec2 vUv;
 uniform float uAspect;
 uniform vec2 uCursor;
 void main() {
-  // Continuous soft studio cyclorama (no sharp floor horizon line)
+  // Continuous soft studio cyclorama (no horizon line)
   vec2 p = vec2((vUv.x - 0.5) * uAspect, vUv.y - 0.5);
-  vec2 keyPos = vec2(-0.35 + uCursor.x * 0.06, -0.30 + uCursor.y * 0.04);
+  vec2 keyPos = vec2(-0.38 + uCursor.x * 0.06, -0.32 + uCursor.y * 0.04);
   float dKey = length(p - keyPos);
-  float vig = length(p * vec2(0.75, 1.0));
+  float vig = length(p * vec2(0.76, 1.0));
 
   vec3 studioHi  = vec3(0.968, 0.980, 0.988);
-  vec3 studioMid = vec3(0.922, 0.942, 0.953);
-  vec3 studioLow = vec3(0.862, 0.890, 0.908);
+  vec3 studioMid = vec3(0.920, 0.941, 0.953);
+  vec3 studioLow = vec3(0.858, 0.888, 0.906);
 
-  vec3 col = mix(studioHi, studioMid, smoothstep(0.15, 0.95, dKey));
-  col = mix(col, studioLow, smoothstep(0.45, 1.15, vig) * 0.65);
+  vec3 col = mix(studioHi, studioMid, smoothstep(0.16, 0.96, dKey));
+  col = mix(col, studioLow, smoothstep(0.46, 1.18, vig) * 0.65);
 
-  // Soft broad ambient puddle shadow beneath the center heap on the studio surface
-  vec2 floorP = vec2((vUv.x - 0.5) * uAspect, (vUv.y - 0.61) * 2.7);
-  float amb = exp(-dot(floorP, floorP) * 3.8);
-  col *= 1.0 - amb * 0.14;
+  // Soft studio ground shadow united directly with the base of the 3D pile
+  vec2 floorP = vec2((vUv.x - 0.52) * uAspect, (vUv.y - 0.69) * 3.15);
+  float amb = exp(-dot(floorP, floorP) * 2.15);
+  col *= 1.0 - amb * 0.22;
 
   gl_FragColor = vec4(col, 1.0);
 }
@@ -65,11 +65,11 @@ vec2 projectPoint(vec3 wPos, float cY, float sY, float cP, float sP, float asp) 
   float z1 = wPos.x * sY + wPos.z * cY;
   float y2 = wPos.y * cP - z1 * sP;
   float z2 = wPos.y * sP + z1 * cP;
-  float camDist = 2.65;
-  float fov = 2.15;
+  float camDist = 1.98;
+  float fov = 2.45;
   float pz = max(0.35, camDist - z2);
   float sx = (x1 * fov) / (pz * asp);
-  float sy = (y2 * fov) / pz - 0.08;
+  float sy = (y2 * fov) / pz - 0.17;
   return vec2(sx, sy);
 }
 
@@ -86,12 +86,12 @@ void main() {
   } else if (uMode < -0.5) {
     float outP = clamp(uAnimT * 1.25, 0.0, 1.0);
     alpha = 1.0 - outP;
-    center.x += (fract(seed * 19.3) - 0.5) * 0.25 * outP;
-    center.z += (fract(seed * 31.7) - 0.5) * 0.25 * outP;
+    center.x += (fract(seed * 19.3) - 0.5) * 0.18 * outP;
+    center.z += (fract(seed * 31.7) - 0.5) * 0.18 * outP;
   }
 
-  float scaleMul = uKind > 0.5 && uKind < 1.5 ? (0.4 + 0.6 * clamp(uAnimT, 0.0, 1.0)) : 1.0;
-  vec3 floorPos = vec3(center.x + aLocal.x * scaleMul + 0.015, 0.001, center.z + aLocal.z * scaleMul + 0.015);
+  float scaleMul = uKind > 0.5 && uKind < 1.5 ? (0.45 + 0.55 * clamp(uAnimT, 0.0, 1.0)) : 1.0;
+  vec3 floorPos = vec3(center.x + aLocal.x * scaleMul + 0.018, 0.001, center.z + aLocal.z * scaleMul + 0.018);
 
   float cY = cos(uYaw);
   float sY = sin(uYaw);
@@ -110,10 +110,10 @@ precision highp float;
 varying vec2 vUv;
 varying float vAlpha;
 void main() {
-  float d = length(vUv) / max(0.001, 0.055);
-  float a = smoothstep(1.0, 0.15, d) * 0.24 * vAlpha;
+  float d = length(vUv) / max(0.001, 0.095);
+  float a = smoothstep(1.0, 0.12, d) * 0.28 * vAlpha;
   if (a <= 0.004) discard;
-  gl_FragColor = vec4(0.06, 0.075, 0.09, a);
+  gl_FragColor = vec4(0.055, 0.070, 0.085, a);
 }
 `;
 
@@ -136,6 +136,7 @@ varying float vSeed;
 varying float vEdge;
 varying float vAlpha;
 varying float vHeight;
+varying float vRadial;
 
 void main() {
   float delay = aAnim.x;
@@ -148,39 +149,37 @@ void main() {
   float alpha = 1.0;
 
   if (uMode > 0.5) {
-    float t = clamp((uAnimT - delay * 0.55) / max(0.25, 1.0 - delay * 0.55), 0.0, 1.0);
+    float t = clamp((uAnimT - delay * 0.52) / max(0.26, 1.0 - delay * 0.52), 0.0, 1.0);
     float ease = 1.0 - pow(1.0 - t, 3.0);
     alpha = clamp(t * 3.0, 0.0, 1.0);
 
     if (uKind < 0.5) {
-      // Granulado: fall + damped subtle bounce
+      // Granulado: fall inside frame + damped subtle bounce
       float bounce = t > 0.44
-        ? abs(sin((t - 0.44) * 6.5)) * exp(-(t - 0.44) * 5.2) * 0.11 * (0.7 + fract(seed * 11.7) * 0.6)
+        ? abs(sin((t - 0.44) * 6.5)) * exp(-(t - 0.44) * 5.2) * 0.075 * (0.7 + fract(seed * 11.7) * 0.6)
         : 0.0;
       center.y += fallH * (1.0 - ease) + bounce;
-      float rot = (fract(seed * 17.3) - 0.5) * 1.4 * (1.0 - ease);
+      float rot = (fract(seed * 17.3) - 0.5) * 1.15 * (1.0 - ease);
       float cR = cos(rot);
       float sR = sin(rot);
       local.xy = vec2(local.x * cR - local.y * sR, local.x * sR + local.y * cR);
       norm.xy  = vec2(norm.x * cR - norm.y * sR, norm.x * sR + norm.y * cR);
     } else if (uKind < 1.5) {
-      // Pó: vertical flow + cone growth from base
+      // Pó: vertical pour + cone growth from base
       if (fallH > 0.5) {
-        // Pouring stream particles falling onto apex
         float streamT = fract(uAnimT * 1.65 + seed);
-        center.y = mix(0.85, 0.24, streamT);
+        center.y = mix(0.62, 0.24, streamT);
         center.x *= (0.3 + streamT * 0.7);
         center.z *= (0.3 + streamT * 0.7);
         alpha = (1.0 - smoothstep(0.55, 0.92, uAnimT)) * 0.75;
       } else {
-        float grow = ease;
-        center.y *= grow;
-        local.y *= grow;
+        center.y *= ease;
+        local.y *= ease;
       }
     } else {
-      // Pellet: falling cylinders with tumble rotation settling on heap
+      // Pellet: cylinders falling inside frame with tumble rotation settling into heap
       center.y += fallH * (1.0 - ease);
-      float spin = (fract(seed * 29.1) - 0.5) * 3.6 * (1.0 - ease);
+      float spin = (fract(seed * 29.1) - 0.5) * 2.8 * (1.0 - ease);
       float cS = cos(spin);
       float sS = sin(spin);
       local.xy = vec2(local.x * cS - local.y * sS, local.x * sS + local.y * cS);
@@ -189,9 +188,9 @@ void main() {
   } else if (uMode < -0.5) {
     float outP = clamp(uAnimT * 1.35, 0.0, 1.0);
     alpha = 1.0 - outP;
-    center.x += (fract(seed * 19.3) - 0.5) * 0.36 * outP;
-    center.z += (fract(seed * 31.7) - 0.5) * 0.36 * outP;
-    center.y -= pow(outP, 1.6) * 0.42;
+    center.x += (fract(seed * 19.3) - 0.5) * 0.24 * outP;
+    center.z += (fract(seed * 31.7) - 0.5) * 0.24 * outP;
+    center.y -= pow(outP, 1.6) * 0.28;
     if (uKind > 0.5 && uKind < 1.5 && fallH > 0.5) alpha = 0.0;
   } else {
     if (uKind > 0.5 && uKind < 1.5 && fallH > 0.5) alpha = 0.0;
@@ -203,7 +202,6 @@ void main() {
   float cP = cos(uPitch);
   float sP = sin(uPitch);
 
-  // Rotate position and normal to camera view space
   float x1 = wPos.x * cY - wPos.z * sY;
   float z1 = wPos.x * sY + wPos.z * cY;
   float y2 = wPos.y * cP - z1 * sP;
@@ -214,19 +212,20 @@ void main() {
   float ny2 = norm.y * cP - nz1 * sP;
   float nz2 = norm.y * sP + nz1 * cP;
 
-  float camDist = 2.65;
-  float fov = 2.15;
+  float camDist = 1.98;
+  float fov = 2.45;
   float pz = max(0.35, camDist - z2);
   float sx = (x1 * fov) / (pz * uAspect);
-  float sy = (y2 * fov) / pz - 0.08;
+  float sy = (y2 * fov) / pz - 0.17;
   float ndcZ = clamp(0.5 - z2 * 0.35, -0.95, 0.90);
 
-  vObjPos = aLocalPos * 18.0 + vec3(seed * 13.7, seed * 29.1, seed * 7.3);
+  vObjPos = aLocalPos * 14.0 + vec3(seed * 13.7, seed * 29.1, seed * 7.3);
   vWorldNormal = normalize(vec3(nx1, ny2, nz2));
   vSeed = seed;
   vEdge = aEdge;
   vAlpha = alpha;
   vHeight = wPos.y;
+  vRadial = length(wPos.xz);
   gl_Position = vec4(sx, sy, ndcZ, 1.0);
 }
 `;
@@ -239,6 +238,7 @@ varying float vSeed;
 varying float vEdge;
 varying float vAlpha;
 varying float vHeight;
+varying float vRadial;
 uniform float uKind;
 
 float hash31(vec3 p) {
@@ -280,11 +280,11 @@ float pore3D(vec3 p, float scale) {
   vec3 cell = floor(q);
   vec3 f = fract(q);
   float h = hash31(cell);
-  if (h < 0.42) return 0.0;
+  if (h < 0.40) return 0.0;
   vec3 c = vec3(0.25 + fract(h * 7.1) * 0.5, 0.25 + fract(h * 13.7) * 0.5, 0.25 + fract(h * 21.3) * 0.5);
   float d = length(f - c);
   float rad = 0.16 + fract(h * 31.1) * 0.22;
-  return smoothstep(rad, rad * 0.15, d);
+  return smoothstep(rad, rad * 0.14, d);
 }
 
 void main() {
@@ -293,45 +293,51 @@ void main() {
   vec3 N = normalize(vWorldNormal);
   vec3 p = vObjPos;
 
-  // Object-local micropores and surface grit (same charcoal material as top hero)
-  float p1 = pore3D(p, uKind > 0.5 && uKind < 1.5 ? 6.5 : 3.2);
-  float p2 = pore3D(p + vec3(4.3, 1.9, 7.1), uKind > 0.5 && uKind < 1.5 ? 14.0 : 7.4);
-  float poreMask = clamp(p1 * 0.8 + p2 * 0.55, 0.0, 1.0);
+  // Object-local micropores & matte surface grit (plus extrusion streaks on pellets)
+  float poreScaleA = uKind > 0.5 && uKind < 1.5 ? 6.5 : 2.6;
+  float poreScaleB = uKind > 0.5 && uKind < 1.5 ? 14.0 : 6.0;
+  float p1 = pore3D(p, poreScaleA);
+  float p2 = pore3D(p + vec3(4.3, 1.9, 7.1), poreScaleB);
+  float poreMask = clamp(p1 * 0.82 + p2 * 0.56, 0.0, 1.0);
 
-  float grit = fbm3(p * (uKind > 0.5 && uKind < 1.5 ? 5.8 : 2.6));
-  float micro = vnoise3(p * 12.0);
+  float grit = fbm3(p * (uKind > 0.5 && uKind < 1.5 ? 5.8 : 2.2));
+  float micro = vnoise3(p * 11.5);
+  float extrusionStreak = uKind > 1.5 ? vnoise3(vec3(p.x * 0.45, p.y * 24.0, p.z * 24.0)) : 0.5;
 
-  // Perturb normal via local grit & pores for tactile matte relief
-  float eps = 0.06;
-  float gx = fbm3((p + vec3(eps, 0.0, 0.0)) * 3.0) - pore3D(p + vec3(eps, 0.0, 0.0), 4.0) * 0.6;
-  float gy = fbm3((p + vec3(0.0, eps, 0.0)) * 3.0) - pore3D(p + vec3(0.0, eps, 0.0), 4.0) * 0.6;
-  float gc = fbm3(p * 3.0) - pore3D(p, 4.0) * 0.6;
-  N = normalize(N + vec3((gc - gx) * 1.4, (gc - gy) * 1.4, (micro - 0.5) * 0.25));
+  float eps = 0.055;
+  float gx = fbm3((p + vec3(eps, 0.0, 0.0)) * 2.6) - pore3D(p + vec3(eps, 0.0, 0.0), 3.4) * 0.65;
+  float gy = fbm3((p + vec3(0.0, eps, 0.0)) * 2.6) - pore3D(p + vec3(0.0, eps, 0.0), 3.4) * 0.65;
+  float gc = fbm3(p * 2.6) - pore3D(p, 3.4) * 0.65;
+  N = normalize(N + vec3((gc - gx) * 1.45, (gc - gy) * 1.45, (micro - 0.5) * 0.26));
 
-  // Soft lateral studio key light + fill light
-  vec3 keyDir = normalize(vec3(-0.72, 0.52, 0.46));
-  vec3 fillDir = normalize(vec3(0.58, 0.28, 0.76));
+  // Lateral studio key light, soft fill & crisp contour rim highlight
+  vec3 keyDir = normalize(vec3(-0.78, 0.46, 0.42));
+  vec3 fillDir = normalize(vec3(0.62, 0.30, 0.72));
   float diffKey = max(dot(N, keyDir), 0.0);
   float diffFill = max(dot(N, fillDir), 0.0);
 
-  float toneVar = 0.82 + fract(vSeed * 17.3) * 0.34;
-  vec3 baseDark = vec3(0.052, 0.060, 0.068);
-  vec3 midChar  = vec3(0.125, 0.140, 0.155) * toneVar;
-  vec3 highChar = vec3(0.245, 0.265, 0.286) * toneVar;
+  // Dark graphite (never pure black) so surface relief & crevices remain clear
+  float toneVar = 0.84 + fract(vSeed * 17.3) * 0.32;
+  vec3 baseDark = vec3(0.068, 0.078, 0.088);
+  vec3 midChar  = vec3(0.145, 0.162, 0.178) * toneVar;
+  vec3 highChar = vec3(0.285, 0.308, 0.332) * toneVar;
 
-  vec3 col = baseDark + midChar * (0.24 + diffKey * 0.85) + highChar * pow(diffKey, 1.55) * 0.44;
-  col += vec3(0.045, 0.052, 0.060) * diffFill * 0.36;
+  vec3 col = baseDark + midChar * (0.28 + diffKey * 0.85) + highChar * pow(diffKey, 1.55) * 0.44;
+  col += vec3(0.052, 0.060, 0.070) * diffFill * 0.40;
 
-  // Rim highlight on edges facing lateral studio light
-  float fresnel = pow(1.0 - max(N.z, 0.0), 2.1);
-  col += vec3(0.075, 0.085, 0.095) * fresnel * diffKey * (0.45 + 0.55 * vEdge);
+  float fresnel = pow(1.0 - max(N.z, 0.0), 2.0);
+  col += vec3(0.095, 0.108, 0.122) * fresnel * diffKey * (0.45 + 0.55 * vEdge);
 
-  col *= mix(0.76, 1.15, grit * 0.65 + micro * 0.35);
-  col *= (1.0 - poreMask * (uKind > 0.5 && uKind < 1.5 ? 0.42 : 0.74));
+  col *= mix(0.76, 1.16, grit * 0.62 + micro * 0.38);
+  if (uKind > 1.5) {
+    col *= mix(0.84, 1.14, extrusionStreak);
+  }
+  col *= (1.0 - poreMask * (uKind > 0.5 && uKind < 1.5 ? 0.42 : 0.72));
 
-  // Ground contact occlusion inside base of heap
-  float groundAO = smoothstep(0.0, 0.12, vHeight);
-  col *= mix(0.68, 1.0, groundAO);
+  // Inter-piece contact occlusion & floor base shadow
+  float groundAO = smoothstep(0.0, 0.11, vHeight);
+  float innerAO = smoothstep(0.08, 0.48, vRadial + vHeight * 0.9);
+  col *= mix(0.66, 1.0, groundAO) * mix(0.74, 1.0, innerAO);
 
   gl_FragColor = vec4(col, vAlpha);
 }
@@ -357,7 +363,7 @@ function pushTri(arr, c, p0, p1, p2, n0, n1, n2, anim, e0, e1, e2) {
 }
 
 function pushShadowDisc(arr, center, radius, anim) {
-  const r = Math.min(0.055, radius * 1.35);
+  const r = Math.min(0.095, radius * 1.35);
   const c = center;
   const tris = [
     [-r, -r], [r, -r], [r, r],
@@ -373,30 +379,7 @@ function buildGranulado3D() {
   const verts = [];
   const shadows = [];
 
-  // Build volumetric 3D rock dome (~340 stacked smaller chunks + ~46 loose chunks around perimeter)
-  const items = [];
-  const totalHeap = 340;
-  for (let i = 0; i < totalHeap; i++) {
-    const u = Math.pow(rng(), 0.56);
-    const theta = rng() * Math.PI * 2;
-    const radXZ = u * 0.64;
-    const x = Math.cos(theta) * radXZ;
-    const z = Math.sin(theta) * radXZ;
-    const domeH = 0.48 * Math.pow(Math.max(0, 1 - Math.pow(radXZ / 0.66, 1.7)), 0.85);
-    const y = (0.12 + rng() * 0.88) * domeH + 0.018;
-    const size = 0.021 + rng() * 0.022;
-    items.push({ x, y, z, size, loose: false });
-  }
-  for (let i = 0; i < 46; i++) {
-    const theta = rng() * Math.PI * 2;
-    const radXZ = 0.62 + rng() * 0.24;
-    const x = Math.cos(theta) * radXZ;
-    const z = Math.sin(theta) * radXZ;
-    const size = 0.018 + rng() * 0.018;
-    items.push({ x, y: size * 0.55, z, size, loose: true });
-  }
-
-  // Faceted irregular 3D rock polyhedron (octahedron + equator ring with random fractured displacement)
+  // Faceted irregular 3D rock polyhedron (~3x larger macro grains)
   const baseDirs = [
     [0, 1, 0],
     [1, 0.35, 0], [0.5, 0.35, 0.866], [-0.5, 0.35, 0.866], [-1, 0.35, 0], [-0.5, 0.35, -0.866], [0.5, 0.35, -0.866],
@@ -409,16 +392,64 @@ function buildGranulado3D() {
     [13, 8, 7], [13, 9, 8], [13, 10, 9], [13, 11, 10], [13, 12, 11], [13, 7, 12],
   ];
 
+  // 1) Dense solid inner rock core so zero gaps show through the center of the mound
+  const items = [];
+  const coreRings = [
+    { rad: 0.0, count: 1, yBase: 0.24, sz: 0.14 },
+    { rad: 0.14, count: 6, yBase: 0.19, sz: 0.125 },
+    { rad: 0.28, count: 11, yBase: 0.13, sz: 0.115 },
+    { rad: 0.42, count: 16, yBase: 0.075, sz: 0.105 },
+  ];
+  for (const ring of coreRings) {
+    for (let k = 0; k < ring.count; k++) {
+      const a = (k / ring.count) * Math.PI * 2 + rng() * 0.4;
+      items.push({
+        x: Math.cos(a) * ring.rad,
+        y: ring.yBase + rng() * 0.04,
+        z: Math.sin(a) * ring.rad,
+        size: ring.sz * (0.9 + rng() * 0.2),
+        loose: false,
+      });
+    }
+  }
+
+  // 2) ~210 macro multi-layer surface rock chunks (~3x bigger, varied shapes)
+  for (let i = 0; i < 210; i++) {
+    const u = Math.pow(rng(), 0.58);
+    const theta = rng() * Math.PI * 2;
+    const radXZ = u * 0.62;
+    const x = Math.cos(theta) * radXZ;
+    const z = Math.sin(theta) * radXZ;
+    const domeH = 0.44 * Math.pow(Math.max(0, 1 - Math.pow(radXZ / 0.65, 1.7)), 0.85);
+    const size = 0.048 + rng() * 0.046;
+    const y = Math.max(size * 0.44, (0.24 + rng() * 0.76) * domeH);
+    items.push({ x, y, z, size, loose: false });
+  }
+
+  // 3) Few loose granules resting right next to the base (none floating)
+  for (let i = 0; i < 14; i++) {
+    const theta = rng() * Math.PI * 2;
+    const radXZ = 0.64 + rng() * 0.14;
+    const size = 0.036 + rng() * 0.026;
+    items.push({
+      x: Math.cos(theta) * radXZ,
+      y: size * 0.42,
+      z: Math.sin(theta) * radXZ,
+      size,
+      loose: true,
+    });
+  }
+
   for (const it of items) {
     const seed = rng();
-    const delay = Math.min(0.55, (it.y / 0.52) * 0.42 + rng() * 0.12);
-    const fallH = 0.55 + rng() * 0.48;
+    const delay = Math.min(0.48, (it.y / 0.46) * 0.36 + rng() * 0.12);
+    const fallH = 0.30 + rng() * 0.18;
     const anim = [delay, fallH, seed];
     const center = [it.x, it.y, it.z];
 
-    const rx = it.size * (0.8 + rng() * 0.45);
-    const ry = it.size * (0.7 + rng() * 0.4);
-    const rz = it.size * (0.8 + rng() * 0.45);
+    const rx = it.size * (0.78 + rng() * 0.46);
+    const ry = it.size * (0.68 + rng() * 0.42);
+    const rz = it.size * (0.78 + rng() * 0.46);
     const ay = rng() * Math.PI * 2;
     const ax = (rng() - 0.5) * 1.4;
     const cy = Math.cos(ay), sy = Math.sin(ay);
@@ -429,7 +460,6 @@ function buildGranulado3D() {
       const vx = dx * m * rx;
       const vy = dy * m * ry;
       const vz = dz * m * rz;
-      // Rotate X then Y
       const y1 = vy * cx - vz * sx;
       const z1 = vy * sx + vz * cx;
       const x2 = vx * cy - z1 * sy;
@@ -448,10 +478,10 @@ function buildGranulado3D() {
       const len = Math.hypot(nx, ny, nz) || 1;
       nx /= len; ny /= len; nz /= len;
       const n = [nx, ny, nz];
-      pushTri(verts, center, p0, p1, p2, n, n, n, anim, 0.85, 0.85, 0.85);
+      pushTri(verts, center, p0, p1, p2, n, n, n, anim, 0.9, 0.9, 0.9);
     }
 
-    if (it.loose || it.y < 0.08) {
+    if (it.loose || it.y < 0.12) {
       pushShadowDisc(shadows, center, it.size, anim);
     }
   }
@@ -464,11 +494,11 @@ function buildPo3D() {
   const verts = [];
   const shadows = [];
 
-  // 1) High-subdivision 3D Conical Powder Pile (~34 deg natural angle of repose, irregular base)
+  // Conical powder mound matched to the same macro scale (~80% frame width)
   const rings = 18;
   const segs = 44;
   const maxR = 0.66;
-  const coneH = 0.47;
+  const coneH = 0.48;
   const seedCone = 0.413;
   const animCone = [0.02, 0.0, seedCone];
 
@@ -479,7 +509,7 @@ function buildPo3D() {
 
   const grid = [];
   for (let r = 0; r <= rings; r++) {
-    const u = r / rings; // 0 = apex, 1 = floor perimeter
+    const u = r / rings;
     const row = [];
     for (let s = 0; s < segs; s++) {
       const a = (s / segs) * Math.PI * 2;
@@ -487,7 +517,6 @@ function buildPo3D() {
       const slopeNoise = u > 0.06 && u < 0.96 ? (rng() - 0.5) * 0.012 : 0;
       const x = Math.cos(a) * rad;
       const z = Math.sin(a) * rad;
-      // Natural conical slope curving smoothly at apex & flaring slightly onto table floor
       const y = coneH * Math.pow(1 - u, 1.06) + slopeNoise;
       row.push([x, Math.max(0.0, y), z]);
     }
@@ -504,10 +533,7 @@ function buildPo3D() {
 
       const calcN = (p) => {
         const horiz = Math.hypot(p[0], p[2]) || 1;
-        const nx = (p[0] / horiz) * 0.58;
-        const nz = (p[2] / horiz) * 0.58;
-        const ny = 0.81;
-        return [nx, ny, nz];
+        return [(p[0] / horiz) * 0.58, 0.81, (p[2] / horiz) * 0.58];
       };
       const n00 = calcN(p00), n01 = calcN(p01), n10 = calcN(p10), n11 = calcN(p11);
 
@@ -516,7 +542,6 @@ function buildPo3D() {
     }
   }
 
-  // 2) Loose fine powder clumps & dust scattered around the base on the studio surface
   const tinyBoxDirs = [
     [0, 1, 0], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, -1, 0],
   ];
@@ -527,13 +552,13 @@ function buildPo3D() {
 
   for (let i = 0; i < 320; i++) {
     const a = rng() * Math.PI * 2;
-    const u = 0.78 + Math.pow(rng(), 0.75) * 0.55;
+    const u = 0.78 + Math.pow(rng(), 0.75) * 0.42;
     const rad = maxR * u;
     const x = Math.cos(a) * rad;
     const z = Math.sin(a) * rad;
     const onCone = u < 1.0;
     const y = onCone ? coneH * Math.pow(1 - u, 1.06) + 0.004 : 0.004;
-    const sz = 0.0045 + rng() * (onCone ? 0.006 : 0.009);
+    const sz = 0.005 + rng() * (onCone ? 0.006 : 0.009);
     const seed = rng();
     const anim = [0.22 + rng() * 0.32, 0.25, seed];
     const center = [x, y, z];
@@ -548,14 +573,13 @@ function buildPo3D() {
     }
   }
 
-  // 3) Pouring stream particles (visible ONLY during entrance animation via fallH > 0.5)
   for (let i = 0; i < 120; i++) {
     const a = rng() * Math.PI * 2;
     const rad = rng() * 0.05;
     const sz = 0.005 + rng() * 0.006;
     const seed = rng();
-    const anim = [0.0, 1.0, seed]; // fallH = 1.0 flags stream particles
-    const center = [Math.cos(a) * rad, 0.5, Math.sin(a) * rad];
+    const anim = [0.0, 1.0, seed];
+    const center = [Math.cos(a) * rad, 0.48, Math.sin(a) * rad];
     for (let f = 0; f < tinyFaces.length; f++) {
       const [i0, i1, i2] = tinyFaces[f];
       const p0 = tinyBoxDirs[i0].map((v) => v * sz);
@@ -566,7 +590,6 @@ function buildPo3D() {
     }
   }
 
-  pushShadowDisc(shadows, [0, 0, 0], maxR * 0.85, animCone);
   return { vertices: new Float32Array(verts), shadows: new Float32Array(shadows) };
 }
 
@@ -575,36 +598,56 @@ function buildPellet3D() {
   const verts = [];
   const shadows = [];
 
+  // Dense criss-crossed extruded cylinders (~3x bigger & thicker: length 2.1..2.8x diameter)
   const items = [];
-  const totalHeap = 210;
-  for (let i = 0; i < totalHeap; i++) {
-    const u = Math.pow(rng(), 0.58);
-    const theta = rng() * Math.PI * 2;
-    const radXZ = u * 0.62;
-    const x = Math.cos(theta) * radXZ;
-    const z = Math.sin(theta) * radXZ;
-    const domeH = 0.44 * Math.pow(Math.max(0, 1 - Math.pow(radXZ / 0.65, 1.7)), 0.85);
-    const y = (0.1 + rng() * 0.9) * domeH + 0.016;
-    items.push({ x, y, z, loose: false });
-  }
-  for (let i = 0; i < 36; i++) {
-    const theta = rng() * Math.PI * 2;
-    const radXZ = 0.60 + rng() * 0.24;
-    items.push({ x: Math.cos(theta) * radXZ, y: 0.014, z: Math.sin(theta) * radXZ, loose: true });
+  // Inner solid core so zero empty gaps inside heap
+  for (let i = 0; i < 30; i++) {
+    const a = (i / 30) * Math.PI * 2 + rng() * 0.3;
+    const radXZ = Math.pow(rng(), 0.7) * 0.36;
+    items.push({
+      x: Math.cos(a) * radXZ,
+      y: 0.07 + rng() * 0.14,
+      z: Math.sin(a) * radXZ,
+      loose: false,
+    });
   }
 
-  const sides = 9;
+  for (let i = 0; i < 128; i++) {
+    const u = Math.pow(rng(), 0.58);
+    const theta = rng() * Math.PI * 2;
+    const radXZ = u * 0.58;
+    const x = Math.cos(theta) * radXZ;
+    const z = Math.sin(theta) * radXZ;
+    const domeH = 0.42 * Math.pow(Math.max(0, 1 - Math.pow(radXZ / 0.62, 1.7)), 0.85);
+    const y = Math.max(0.032, (0.2 + rng() * 0.8) * domeH);
+    items.push({ x, y, z, loose: false });
+  }
+
+  // Few loose resting pellets along base (none floating)
+  for (let i = 0; i < 12; i++) {
+    const theta = rng() * Math.PI * 2;
+    const radXZ = 0.60 + rng() * 0.14;
+    items.push({
+      x: Math.cos(theta) * radXZ,
+      y: 0.028,
+      z: Math.sin(theta) * radXZ,
+      loose: true,
+    });
+  }
+
+  const sides = 10;
   for (const it of items) {
     const seed = rng();
-    const delay = Math.min(0.55, (it.y / 0.48) * 0.42 + rng() * 0.12);
-    const fallH = 0.55 + rng() * 0.48;
+    const delay = Math.min(0.48, (it.y / 0.44) * 0.36 + rng() * 0.12);
+    const fallH = 0.30 + rng() * 0.18;
     const anim = [delay, fallH, seed];
     const center = [it.x, it.y, it.z];
 
-    const halfLen = 0.028 + rng() * 0.022;
-    const cylRad = 0.011 + rng() * 0.004;
+    const cylRad = 0.024 + rng() * 0.011; // diameter 0.048..0.070
+    const halfLen = cylRad * (2.1 + rng() * 0.75); // length = 2.1..2.85 x diameter
+    const bev = cylRad * 0.18;
     const yaw = rng() * Math.PI * 2;
-    const pitch = (rng() - 0.5) * 0.85;
+    const pitch = it.loose ? (rng() - 0.5) * 0.14 : (rng() - 0.5) * 0.78;
     const cY = Math.cos(yaw), sY = Math.sin(yaw);
     const cP = Math.cos(pitch), sP = Math.sin(pitch);
 
@@ -614,16 +657,30 @@ function buildPellet3D() {
       return [vx * cY - z1 * sY, y1, vx * sY + z1 * cY];
     };
 
-    const ringL = [];
-    const ringR = [];
-    const ringNorms = [];
+    // 4-ring cylinder with rounded chamfer shoulders & slight irregular broken tip offsets
+    const ringEndL = [];
+    const ringBevL = [];
+    const ringBevR = [];
+    const ringEndR = [];
+    const nBody = [];
+    const nBevL = [];
+    const nBevR = [];
+
     for (let s = 0; s < sides; s++) {
       const a = (s / sides) * Math.PI * 2;
-      const ly = Math.cos(a) * cylRad;
-      const lz = Math.sin(a) * cylRad;
-      ringL.push(rotVec(-halfLen, ly, lz));
-      ringR.push(rotVec(halfLen, ly, lz));
-      ringNorms.push(rotVec(0, Math.cos(a), Math.sin(a)));
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const chipL = (rng() - 0.5) * cylRad * 0.22;
+      const chipR = (rng() - 0.5) * cylRad * 0.22;
+
+      ringEndL.push(rotVec(-halfLen + chipL, ca * cylRad * 0.80, sa * cylRad * 0.80));
+      ringBevL.push(rotVec(-halfLen + bev, ca * cylRad, sa * cylRad));
+      ringBevR.push(rotVec(halfLen - bev, ca * cylRad, sa * cylRad));
+      ringEndR.push(rotVec(halfLen + chipR, ca * cylRad * 0.80, sa * cylRad * 0.80));
+
+      nBody.push(rotVec(0, ca, sa));
+      nBevL.push(rotVec(-0.55, ca * 0.84, sa * 0.84));
+      nBevR.push(rotVec(0.55, ca * 0.84, sa * 0.84));
     }
 
     const capLCenter = rotVec(-halfLen, 0, 0);
@@ -633,17 +690,20 @@ function buildPellet3D() {
 
     for (let s = 0; s < sides; s++) {
       const sn = (s + 1) % sides;
-      const n0 = ringNorms[s];
-      const n1 = ringNorms[sn];
-      // Cylinder barrel quads
-      pushTri(verts, center, ringL[s], ringR[s], ringR[sn], n0, n0, n1, anim, 0.35, 0.35, 0.35);
-      pushTri(verts, center, ringL[s], ringR[sn], ringL[sn], n0, n1, n1, anim, 0.35, 0.35, 0.35);
-      // Visible flat cut end-caps with highlighted rim edges
-      pushTri(verts, center, capLCenter, ringL[sn], ringL[s], capLNorm, capLNorm, capLNorm, anim, 0.2, 1.0, 1.0);
-      pushTri(verts, center, capRCenter, ringR[s], ringR[sn], capRNorm, capRNorm, capRNorm, anim, 0.2, 1.0, 1.0);
+      // Main cylindrical barrel
+      pushTri(verts, center, ringBevL[s], ringBevR[s], ringBevR[sn], nBody[s], nBody[s], nBody[sn], anim, 0.35, 0.35, 0.35);
+      pushTri(verts, center, ringBevL[s], ringBevR[sn], ringBevL[sn], nBody[s], nBody[sn], nBody[sn], anim, 0.35, 0.35, 0.35);
+      // Rounded beveled shoulders
+      pushTri(verts, center, ringEndL[s], ringBevL[s], ringBevL[sn], nBevL[s], nBody[s], nBody[sn], anim, 0.9, 0.65, 0.65);
+      pushTri(verts, center, ringEndL[s], ringBevL[sn], ringEndL[sn], nBevL[s], nBody[sn], nBevL[sn], anim, 0.9, 0.65, 0.9);
+      pushTri(verts, center, ringBevR[s], ringEndR[s], ringEndR[sn], nBody[s], nBevR[s], nBevR[sn], anim, 0.65, 0.9, 0.9);
+      pushTri(verts, center, ringBevR[s], ringEndR[sn], ringBevR[sn], nBody[s], nBevR[sn], nBody[sn], anim, 0.65, 0.9, 0.65);
+      // Slightly broken irregular flat cut end-faces
+      pushTri(verts, center, capLCenter, ringEndL[sn], ringEndL[s], capLNorm, capLNorm, capLNorm, anim, 0.2, 1.0, 1.0);
+      pushTri(verts, center, capRCenter, ringEndR[s], ringEndR[sn], capRNorm, capRNorm, capRNorm, anim, 0.2, 1.0, 1.0);
     }
 
-    if (it.loose || it.y < 0.08) {
+    if (it.loose || it.y < 0.12) {
       pushShadowDisc(shadows, center, halfLen * 1.15, anim);
     }
   }
@@ -868,7 +928,6 @@ export class LinesShowcaseRenderer {
     gl.clearDepth(1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-    // Pass 0: Continuous studio floor/cyclorama (no sharp horizon line)
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(this.studioProg);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.studioQuad);
@@ -879,15 +938,14 @@ export class LinesShowcaseRenderer {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.disableVertexAttribArray(this.studioLocs.aPos);
 
-    const yaw = reducedMotion ? 0.35 : timeSec * 0.16 + cursorX * 0.32;
-    const pitch = reducedMotion ? 0.44 : 0.43 + cursorY * 0.1;
+    const yaw = reducedMotion ? 0.35 : timeSec * 0.14 + cursorX * 0.30;
+    const pitch = reducedMotion ? 0.44 : 0.43 + cursorY * 0.09;
 
     if (reducedMotion || transElapsedMs >= 700 || !prevLine || prevLine === activeLine) {
       this.drawFormat(activeLine, 1.0, 0.0, yaw, pitch);
       return;
     }
 
-    // 700ms format transition: outgoing drops (0..240ms), incoming arrives & settles (120..700ms)
     if (transElapsedMs < 245) {
       this.drawFormat(prevLine, Math.min(1, transElapsedMs / 245), -1.0, yaw, pitch);
     }

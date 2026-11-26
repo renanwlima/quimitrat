@@ -68,30 +68,31 @@ void main() {
   float waveB = fbm(adv * vec2(4.4, 11.0) - flow * uTime * 0.14);
   float ripples = waveA * 0.6 + waveB * 0.4;
 
-  // Light warm amber inlet palette derived around #C8964A
-  vec3 amberLight = vec3(0.88, 0.77, 0.57);
-  vec3 amberWarm  = vec3(0.784, 0.588, 0.290); // #C8964A
-  vec3 amberSilt  = vec3(0.73, 0.54, 0.27);
-  vec3 turbidCol  = mix(amberWarm * 1.08, amberLight, ripples * 0.85 + 0.12);
-  turbidCol = mix(turbidCol, amberSilt, smoothstep(0.56, 0.92, waveB) * 0.26 * (1.0 - effClarity));
+  // Richer warm amber inlet: #D99A3E at left border -> #E8BC72 near the bed
+  vec3 amberEdge = vec3(0.851, 0.604, 0.243); // #D99A3E
+  vec3 amberNear = vec3(0.910, 0.737, 0.447); // #E8BC72
+  float inletSpan = smoothstep(0.0, 0.38, uv.x);
+  vec3 amberBase = mix(amberEdge, amberNear, inletSpan);
+  vec3 turbidCol = mix(amberBase * 0.96, amberBase * 1.04, ripples * 0.75 + 0.12);
+  turbidCol = mix(turbidCol, amberEdge * 0.90, smoothstep(0.56, 0.92, waveB) * 0.22 * (1.0 - effClarity));
 
-  // Treated water outlet gradient: #CDEBF3 near the bed -> #7EC4DC at the right border
-  vec3 outletNear = vec3(0.804, 0.922, 0.953); // #CDEBF3
-  vec3 outletFar  = vec3(0.494, 0.769, 0.863); // #7EC4DC
-  float outletSpan = smoothstep(0.60, 1.0, uv.x);
+  // Vivid treated water outlet: #BDE8F2 near the bed -> #4FB0D0 at right border
+  vec3 outletNear = vec3(0.741, 0.910, 0.949); // #BDE8F2
+  vec3 outletFar  = vec3(0.310, 0.690, 0.816); // #4FB0D0
+  float outletSpan = smoothstep(0.58, 1.0, uv.x);
   vec3 clearBase = mix(outletNear, outletFar, outletSpan);
-  vec3 clearCol = mix(clearBase * 0.97, mix(clearBase, vec3(0.957, 0.969, 0.973), 0.14), ripples * 0.65);
+  vec3 clearCol = mix(clearBase * 0.96, clearBase * 1.04, ripples * 0.55);
 
-  // Soft, slow caustics without bright streaks/veins
+  // Soft, slow caustics without bright streaks/veins or white wash
   float causticA = fbm(p * vec2(2.2, 3.4) + vec2(-uTime * 0.042, uTime * 0.024));
   float causticB = fbm(p * vec2(3.6, 4.9) + vec2(uTime * 0.028, -uTime * 0.032));
   float softCaustic = smoothstep(0.42, 0.82, causticA * 0.55 + causticB * 0.45);
-  clearCol += vec3(0.038, 0.052, 0.060) * softCaustic * smoothstep(0.55, 0.98, effClarity);
+  clearCol += vec3(0.028, 0.042, 0.052) * softCaustic * smoothstep(0.55, 0.98, effClarity);
 
-  // Blend through a neutral mist bridge to avoid greenish hue when mixing amber and blue
-  vec3 neutralBridge = vec3(0.880, 0.896, 0.908);
-  float tIn  = smoothstep(0.0, 0.56, effClarity);
-  float tOut = smoothstep(0.44, 1.0, effClarity);
+  // Tighter neutral bridge inside the bed: reduces white haze while keeping amber->blue transition non-green
+  vec3 neutralBridge = vec3(0.815, 0.848, 0.865);
+  float tIn  = smoothstep(0.14, 0.52, effClarity);
+  float tOut = smoothstep(0.48, 0.86, effClarity);
   vec3 waterCol = mix(turbidCol, neutralBridge, tIn);
   waterCol = mix(waterCol, clearCol, tOut);
 
@@ -271,14 +272,17 @@ void main() {
   float diffKey = max(dot(N, keyDir), 0.0);
   float diffFill = max(dot(N, fillDir), 0.0);
 
-  // Keep existing matte charcoal color palette (#14181B graphite core)
+  // Uniform deep matte graphite (#14181B core) from top to bottom + subtle edge rim highlight
   float toneVar = 0.86 + fract(vSeed * 17.3) * 0.28;
-  vec3 baseDark = vec3(0.055, 0.065, 0.075);
-  vec3 midChar  = vec3(0.115, 0.128, 0.142) * toneVar;
+  vec3 baseDark = vec3(0.052, 0.062, 0.072);
+  vec3 midChar  = vec3(0.112, 0.125, 0.138) * toneVar;
   vec3 highChar = vec3(0.205, 0.222, 0.240) * toneVar;
 
   vec3 col = baseDark + midChar * (0.28 + diffKey * 0.82) + highChar * pow(diffKey, 1.7) * 0.38;
   col += vec3(0.036, 0.042, 0.048) * diffFill * 0.35;
+
+  float edgeRim = smoothstep(0.68, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r)) * diffKey;
+  col += vec3(0.085, 0.095, 0.105) * edgeRim;
 
   col *= mix(0.76, 1.15, roughC * 0.6 + microGrit * 0.4);
   col *= (1.0 - poreC * (0.68 + 0.14 * zoomDetail));
@@ -287,11 +291,11 @@ void main() {
   float edgeAO = smoothstep(0.72, 1.0, r);
   col *= (1.0 - edgeAO * 0.42);
 
-  // Far background fringe grains (depth < 0.15): softer edge + slightly lighter water depth fade
+  // Far background fringe grains (depth < 0.15): subtle soft edge without washing upper/side grains gray
   float farMask = 1.0 - smoothstep(0.08, 0.22, vDepth);
-  vec3 waterFog = mix(vec3(0.68, 0.58, 0.42), vec3(0.74, 0.88, 0.93), smoothstep(0.28, 0.72, vUv.x));
-  col = mix(col, mix(col * 1.18, waterFog, 0.42), farMask);
-  float alpha = mix(1.0, smoothstep(1.0, 0.74, r) * 0.78, farMask) * smoothstep(0.0, 0.45, vSettle);
+  vec3 waterFog = mix(vec3(0.56, 0.46, 0.32), vec3(0.42, 0.68, 0.78), smoothstep(0.28, 0.72, vUv.x));
+  col = mix(col, mix(col * 1.08, waterFog, 0.22), farMask);
+  float alpha = mix(1.0, smoothstep(1.0, 0.74, r) * 0.84, farMask) * smoothstep(0.0, 0.45, vSettle);
 
   gl_FragColor = vec4(col, alpha);
 }
@@ -731,11 +735,11 @@ export class FiltrationRenderer {
     if (waterReveal > 0.01) {
       ctx.globalAlpha = waterReveal;
       const grad = ctx.createLinearGradient(0, 0, w, 0);
-      grad.addColorStop(0.0, '#D9AF6B');
-      grad.addColorStop(0.28, '#C8964A');
-      grad.addColorStop(0.52, '#E1E5E8');
-      grad.addColorStop(0.68, '#CDEBF3');
-      grad.addColorStop(1.0, '#7EC4DC');
+      grad.addColorStop(0.0, '#D99A3E');
+      grad.addColorStop(0.30, '#E8BC72');
+      grad.addColorStop(0.50, '#D2DBDF');
+      grad.addColorStop(0.66, '#BDE8F2');
+      grad.addColorStop(1.0, '#4FB0D0');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
       ctx.globalAlpha = 1;

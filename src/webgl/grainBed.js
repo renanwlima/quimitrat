@@ -238,12 +238,17 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
   const rng = mulberry32(20261127);
   const safeAsp = Math.max(aspect, 0.5);
 
-  // Broad, asymmetric, sweeping organic contours (never a straight central rectangle!)
-  const leftContour = (y) =>
-    0.29 +
-    Math.sin(y * 3.1 + 0.4) * 0.075 +
-    Math.cos(y * 7.2 - 0.8) * 0.042 +
-    (y - 0.5) * 0.09;
+  // Broad, asymmetric, sweeping organic contours (gentle upper-left clearance away from desktop headline)
+  const leftContour = (y) => {
+    const base =
+      0.29 +
+      Math.sin(y * 3.1 + 0.4) * 0.075 +
+      Math.cos(y * 7.2 - 0.8) * 0.042 +
+      (y - 0.5) * 0.09;
+    if (isMobile) return base;
+    const clearTopLeft = 0.14 * Math.pow(Math.max(0, 1 - y / 0.62), 1.45);
+    return base + clearTopLeft;
+  };
 
   const rightContour = (y) =>
     0.69 +
@@ -314,8 +319,9 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
     const isLeftSide = rng() < 0.52;
     const contourX = isLeftSide ? leftContour(y) : rightContour(y);
     const offsetDir = isLeftSide ? -1 : 1;
-    // Scatter from slight inside fringe outward into water
+    // Scatter from slight inside fringe outward into water, keeping desktop hero text zone clear
     const x = contourX + offsetDir * (-0.02 + rng() * 0.095);
+    if (!isMobile && x < 0.42 && y < 0.54) continue;
     const ry = baseRyMin * (0.62 + rng() * 0.38);
     farBgGrains.push(createIsotropicGrain(x, y, ry, safeAsp, rng() * Math.PI * 2, rng, rng()));
   }
@@ -334,6 +340,7 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
     const isLeft = rng() < 0.56;
     const baseEdge = isLeft ? leftContour(y) : rightContour(y);
     const x = baseEdge + (isLeft ? -1 : 1) * (0.045 + rng() * 0.065);
+    if (!isMobile && x < 0.42 && y < 0.54) continue;
     const ry = baseRyMin * (0.74 + rng() * 0.36);
     layer2.push(createIsotropicGrain(x, y, ry, safeAsp, rng() * Math.PI * 2, rng, rng()));
   }
