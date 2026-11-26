@@ -124,9 +124,11 @@ export default function App() {
     updateNavThemeFromViewport();
     window.addEventListener('scroll', updateNavThemeFromViewport, { passive: true });
     window.addEventListener('resize', updateNavThemeFromViewport, { passive: true });
+    window.addEventListener('hashchange', updateNavThemeFromViewport, { passive: true });
     return () => {
       window.removeEventListener('scroll', updateNavThemeFromViewport);
       window.removeEventListener('resize', updateNavThemeFromViewport);
+      window.removeEventListener('hashchange', updateNavThemeFromViewport);
     };
   }, [updateNavThemeFromViewport]);
 

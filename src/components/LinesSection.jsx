@@ -39,8 +39,10 @@ export default function LinesSection({ selectedLine, onSelectLine, onUseInQuote 
             </div>
 
             <div className="qm-line-detail">
-              <h3 className="qm-line-name">{activeItem.name}</h3>
-              <p className="qm-line-summary">{activeItem.summary}</p>
+              <div key={activeItem.id} className="qm-line-detail-copy qm-fade-swap">
+                <h3 className="qm-line-name">{activeItem.name}</h3>
+                <p className="qm-line-summary">{activeItem.summary}</p>
+              </div>
               <button type="button" className="qm-pill-cta" onClick={handleApplyToQuote}>
                 {activeItem.useLabel}
               </button>
