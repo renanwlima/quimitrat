@@ -30,6 +30,13 @@ export const CONTENT = {
       'Do outro lado, a água sai limpa.',
       'Pronto para cotar o volume da sua operação?',
     ],
+    stageLines: [
+      ['A água chega turva', 'com impurezas em suspensão.'],
+      ['Ao atravessar o leito,', 'o fluxo contorna cada grão.'],
+      ['As impurezas aderem nos poros', 'da superfície do carvão.'],
+      ['Do outro lado,', 'a água sai limpa.'],
+      ['Pronto para cotar o volume', 'da sua operação?'],
+    ],
   },
 
   history: {
