@@ -1,10 +1,11 @@
 /**
- * Quimitrat — Compact Sieved Granular Activated Carbon Bed
- * Generates dense, chunky, nearly-equant crushed granules (random orientations,
- * tight sieved size distribution, broken corners — no long slivers or Voronoi mosaics)
- * packed inside a nearly straight column cross-section, with dark contact shadows,
- * smooth local-normal vertex data (no flat low-poly facets), and a fast spatial-hashed
- * obstacle SDF + deflected flow velocity field.
+ * Quimitrat — Organic Granular Activated Carbon Bed
+ * - Bleeds vertically past top and bottom viewport edges (y in [-0.14 .. 1.14])
+ * - Wide asymmetric organic entry/exit heap contours (no straight central rectangle!)
+ * - Density tapers naturally toward the sides + loose individual stray edge granules
+ * - Multi-depth edge grains (Layer -1 background fringe grains blurred/lightened in depth)
+ * - True isotropic rotations (no horizontal stretch alignment)
+ * - Tight contact occlusion shadows (no hazy gray border halo)
  */
 
 function mulberry32(seed) {
@@ -59,40 +60,43 @@ function signedDistancePolygon(px, py, pts) {
 }
 
 /**
- * Creates a compact chunky carbon granule (almost as tall as wide) with broken angular corners.
+ * Isotropically rotated compact chunky granule (radius is in viewport height units).
  */
-function createCompactGrain(cx, cy, rx, ry, rot, rng, seed) {
-  const numVerts = 7 + Math.floor(rng() * 3); // 7 to 9 broken corners
+function createIsotropicGrain(cx, cy, radiusY, aspect, rot, rng, seed) {
+  const numVerts = 7 + Math.floor(rng() * 3); // 7..9 broken angular corners
   const outer = [];
   const local = [];
   const cosR = Math.cos(rot);
   const sinR = Math.sin(rot);
+  const safeAsp = Math.max(aspect, 0.5);
 
-  // 1 or 2 chipped flat shoulders
+  // Subtle natural chunk elongation in local grain space BEFORE rotating
+  const axisX = radiusY * (0.86 + rng() * 0.28);
+  const axisY = radiusY * (0.86 + rng() * 0.28);
   const flatA = Math.floor(rng() * numVerts);
   const flatB = (flatA + 3) % numVerts;
 
   for (let i = 0; i < numVerts; i++) {
     const baseAngle = (i / numVerts) * Math.PI * 2;
-    const angleJitter = (rng() - 0.5) * (Math.PI * 0.42 / numVerts);
+    const angleJitter = (rng() - 0.5) * (Math.PI * 0.44 / numVerts);
     const a = baseAngle + angleJitter;
 
     let rad = 0.8 + rng() * 0.34;
     if (i === flatA || i === flatB) rad *= 0.87;
 
-    const ux = Math.cos(a) * rad;
-    const uy = Math.sin(a) * rad;
-    const lx = ux * rx;
-    const ly = uy * ry;
+    // 1:1 world coordinates -> rotate isotropically -> divide X by aspect for UV space
+    const lx = Math.cos(a) * rad * axisX;
+    const ly = Math.sin(a) * rad * axisY;
+    const rxWorld = lx * cosR - ly * sinR;
+    const ryWorld = lx * sinR + ly * cosR;
 
-    const wx = cx + lx * cosR - ly * sinR;
-    const wy = cy + lx * sinR + ly * cosR;
+    const wx = cx + rxWorld / safeAsp;
+    const wy = cy + ryWorld;
     outer.push([wx, wy]);
 
-    // Store rotated normalized radial direction for smooth 3D dome curvature in shader
-    const rlx = ux * cosR - uy * sinR;
-    const rly = ux * sinR + uy * cosR;
-    local.push([rlx, rly]);
+    const ux = Math.cos(a) * rad;
+    const uy = Math.sin(a) * rad;
+    local.push([ux * cosR - uy * sinR, ux * sinR + uy * cosR]);
   }
 
   let minX = Infinity;
@@ -109,8 +113,8 @@ function createCompactGrain(cx, cy, rx, ry, rot, rng, seed) {
   return {
     cx,
     cy,
-    rx,
-    ry,
+    rx: radiusY / safeAsp,
+    ry: radiusY,
     outer,
     local,
     minX,
@@ -118,27 +122,22 @@ function createCompactGrain(cx, cy, rx, ry, rot, rng, seed) {
     minY,
     maxY,
     seed,
-    albedo: 0.84 + rng() * 0.32,
+    albedo: 0.85 + rng() * 0.3,
   };
 }
 
-/**
- * Builds smooth volumetric triangle-fan geometry (zero flat low-poly facet seams)
- * plus contact occlusion shadow triangles behind each grain.
- * Vertex layout (7 floats): posX, posY, localX, localY, edgeFactor, shadeSeed, layerDepth
- */
 function buildGrainMeshVertices(grains, layerDepth, aspect) {
   const floats = [];
   const shadowFloats = [];
+  const safeAsp = Math.max(aspect, 0.5);
 
   for (const g of grains) {
     const { outer, local, cx, cy, seed, albedo } = g;
     const n = outer.length;
     const gSeed = seed + albedo * 0.17;
 
-    // Slight off-center dome apex for natural rocky asymmetry
-    const apexX = cx + (Math.sin(seed * 11.3) * 0.16) * g.rx;
-    const apexY = cy + (Math.cos(seed * 7.9) * 0.16) * g.ry;
+    const apexX = cx + Math.sin(seed * 11.3) * 0.15 * g.rx;
+    const apexY = cy + Math.cos(seed * 7.9) * 0.15 * g.ry;
 
     for (let i = 0; i < n; i++) {
       const o0 = outer[i];
@@ -153,23 +152,25 @@ function buildGrainMeshVertices(grains, layerDepth, aspect) {
       );
     }
 
-    // Contact shadow slightly down-right behind the grain
-    const shX = (0.0045 / Math.max(aspect, 0.8)) * (0.6 + layerDepth * 0.45);
-    const shY = 0.0068 * (0.6 + layerDepth * 0.45);
-    const shScale = 1.18;
-    const shCenter = [cx + shX, cy + shY];
-    const shOuter = outer.map(([vx, vy]) => [
-      cx + shX + (vx - cx) * shScale,
-      cy + shY + (vy - cy) * shScale,
-    ]);
-    for (let i = 0; i < n; i++) {
-      const a = shOuter[i];
-      const b = shOuter[(i + 1) % n];
-      shadowFloats.push(
-        shCenter[0], shCenter[1], 0.0,
-        a[0], a[1], 1.0,
-        b[0], b[1], 1.0
-      );
+    // Tight directional contact shadow (only for mid & foreground layers, no large gray blur halo)
+    if (layerDepth > 0.18) {
+      const shX = (0.0028 / safeAsp) * (0.65 + layerDepth * 0.35);
+      const shY = 0.0042 * (0.65 + layerDepth * 0.35);
+      const shScale = 1.06;
+      const shCenter = [cx + shX, cy + shY];
+      const shOuter = outer.map(([vx, vy]) => [
+        cx + shX + (vx - cx) * shScale,
+        cy + shY + (vy - cy) * shScale,
+      ]);
+      for (let i = 0; i < n; i++) {
+        const a = shOuter[i];
+        const b = shOuter[(i + 1) % n];
+        shadowFloats.push(
+          shCenter[0], shCenter[1], 0.0,
+          a[0], a[1], 1.0,
+          b[0], b[1], 1.0
+        );
+      }
     }
   }
 
@@ -179,45 +180,61 @@ function buildGrainMeshVertices(grains, layerDepth, aspect) {
   };
 }
 
-export function buildGrainBed(aspect = 3.0, isMobile = false) {
-  const rng = mulberry32(20261126);
-  const bedStart = isMobile ? 0.25 : 0.27;
-  const bedEnd = isMobile ? 0.75 : 0.73;
-  const bedWidth = bedEnd - bedStart;
-  const safeAsp = Math.max(aspect, 0.8);
+export function buildGrainBed(aspect = 2.0, isMobile = false) {
+  const rng = mulberry32(20261127);
+  const safeAsp = Math.max(aspect, 0.5);
 
-  // Nearly straight filter column boundaries (tiny grain-scale variation)
-  const leftBoundary = (y) => bedStart + (Math.sin(y * 37.0) * 0.0035 + Math.cos(y * 61.0) * 0.002);
-  const rightBoundary = (y) => bedEnd + (Math.cos(y * 33.0) * 0.0035 + Math.sin(y * 57.0) * 0.002);
+  // Broad, asymmetric, sweeping organic contours (never a straight central rectangle!)
+  const leftContour = (y) =>
+    0.29 +
+    Math.sin(y * 3.1 + 0.4) * 0.075 +
+    Math.cos(y * 7.2 - 0.8) * 0.042 +
+    (y - 0.5) * 0.09;
 
-  // Sieved compact granule size range (much smaller and far denser)
-  const baseRyMin = isMobile ? 0.017 : 0.0135;
-  const baseRyMax = isMobile ? 0.025 : 0.0205;
+  const rightContour = (y) =>
+    0.69 +
+    Math.cos(y * 2.8 + 1.1) * 0.08 +
+    Math.sin(y * 6.5 + 0.5) * 0.044 -
+    (y - 0.5) * 0.07;
 
-  // Spatial bucket check for fast dense packing (keeps O(1) neighbor lookup)
-  const packLayer = (cols, rows, ryMin, ryMax, minDistFactor, jitterScale, channelKeepProb) => {
+  const baseRyMin = isMobile ? 0.0175 : 0.0138;
+  const baseRyMax = isMobile ? 0.0255 : 0.0205;
+
+  // Density taper function: 1.0 in core, tapering softly toward contours + allowing loose outer strays
+  const keepInTaperedHeap = (x, y, strayReach) => {
+    const l = leftContour(y);
+    const r = rightContour(y);
+    const span = Math.max(0.15, r - l);
+    const u = (x - l) / span; // 0 at left contour, 1 at right contour
+
+    if (u >= 0.14 && u <= 0.86) return true; // Dense central core
+
+    const distEdge = u < 0.14 ? (0.14 - u) / (0.14 + strayReach) : (u - 0.86) / (0.14 + strayReach);
+    const prob = Math.max(0.0, 1.0 - Math.pow(Math.min(1, distEdge), 1.35));
+    return rng() < prob;
+  };
+
+  const packMoundLayer = (cols, rows, ryMin, ryMax, minDistFactor, strayPad, allowSkipProb) => {
     const result = [];
     for (let ix = 0; ix < cols; ix++) {
       for (let iy = 0; iy < rows; iy++) {
-        // Subtle staggered hexagonal-like jitter without looking like a regular grid
+        // Vertical span bleeds past top (-0.14) and bottom (1.14) edges
+        const y = -0.14 + ((iy + 0.15 + rng() * 0.72) / rows) * 1.28;
+        const l = leftContour(y) - strayPad;
+        const r = rightContour(y) + strayPad;
         const stagger = (iy % 2) * (0.45 / cols);
-        const u = Math.min(0.985, Math.max(0.015, (ix + 0.15 + rng() * 0.72) / cols + stagger * (rng() * 0.6)));
-        const v = (iy + 0.14 + rng() * 0.72) / rows;
-        const y = 0.02 + v * 0.96;
-        const x0 = leftBoundary(y);
-        const x1 = rightBoundary(y);
-        const x = x0 + u * (x1 - x0);
+        const uSpan = Math.min(0.99, Math.max(0.01, (ix + 0.12 + rng() * 0.76) / cols + stagger * (rng() * 0.6)));
+        const x = l + uSpan * (r - l);
 
-        if (rng() > channelKeepProb) continue;
+        if (!keepInTaperedHeap(x, y, strayPad / Math.max(0.2, rightContour(y) - leftContour(y)))) {
+          continue;
+        }
+        if (rng() > allowSkipProb) continue;
 
         const ry = ryMin + rng() * (ryMax - ryMin);
-        // Chunky, almost as tall as wide (0.85 .. 1.18)
-        const aspectChunk = 0.85 + rng() * 0.33;
-        const rx = (ry * aspectChunk) / safeAsp;
 
-        // Check nearby grains in the same layer to preserve real micro-gaps
         let tooClose = false;
-        const checkBack = Math.min(result.length, 45);
+        const checkBack = Math.min(result.length, 52);
         for (let k = result.length - checkBack; k < result.length; k++) {
           const other = result[k];
           const dx = (x - other.cx) * safeAsp;
@@ -229,53 +246,56 @@ export function buildGrainBed(aspect = 3.0, isMobile = false) {
         }
         if (tooClose) continue;
 
-        const jx = x + (rng() - 0.5) * jitterScale * rx;
-        const jy = y + (rng() - 0.5) * jitterScale * ry;
-        result.push(createCompactGrain(jx, jy, rx, ry, rng() * Math.PI * 2, rng, rng()));
+        result.push(createIsotropicGrain(x, y, ry, safeAsp, rng() * Math.PI * 2, rng, rng()));
       }
     }
     return result;
   };
 
-  // Layer 0: Deep submerged carbon bed behind gaps
-  const layer0 = packLayer(
-    isMobile ? 16 : 30,
-    isMobile ? 16 : 22,
-    baseRyMin * 1.02,
-    baseRyMax * 1.08,
-    0.72,
-    0.25,
-    0.94
-  );
+  // Layer -1 (depth 0.08): Smaller, softer, lighter background fringe grains scattered along both organic edges
+  const farBgGrains = [];
+  const farTarget = isMobile ? 44 : 88;
+  for (let i = 0; i < farTarget * 3 && farBgGrains.length < farTarget; i++) {
+    const y = -0.08 + rng() * 1.16;
+    const isLeftSide = rng() < 0.52;
+    const contourX = isLeftSide ? leftContour(y) : rightContour(y);
+    const offsetDir = isLeftSide ? -1 : 1;
+    // Scatter from slight inside fringe outward into water
+    const x = contourX + offsetDir * (-0.02 + rng() * 0.095);
+    const ry = baseRyMin * (0.62 + rng() * 0.38);
+    farBgGrains.push(createIsotropicGrain(x, y, ry, safeAsp, rng() * Math.PI * 2, rng, rng()));
+  }
 
-  // Layer 1: Dense mid bed with real interstitial flow gaps (~85% occupancy)
-  const layer1 = packLayer(
-    isMobile ? 13 : 26,
-    isMobile ? 14 : 20,
-    baseRyMin * 0.96,
-    baseRyMax * 1.02,
-    0.88,
-    0.32,
-    0.84
-  );
+  // Layer 0: Deep submerged bed inside core
+  const layer0 = packMoundLayer(isMobile ? 16 : 30, isMobile ? 18 : 26, baseRyMin * 1.0, baseRyMax * 1.08, 0.72, 0.015, 0.94);
+  // Layer 1: Mid dense mound tapering outward
+  const layer1 = packMoundLayer(isMobile ? 15 : 28, isMobile ? 17 : 24, baseRyMin * 0.96, baseRyMax * 1.02, 0.87, 0.045, 0.86);
+  // Layer 2: Foreground overlapping mound + loose grains detaching at edges
+  const layer2 = packMoundLayer(isMobile ? 13 : 24, isMobile ? 15 : 21, baseRyMin * 0.92, baseRyMax * 0.98, 0.94, 0.075, 0.76);
 
-  // Layer 2: Foreground overlapping sieved grains with visible channels & contact shadows
-  const layer2 = packLayer(
-    isMobile ? 11 : 22,
-    isMobile ? 12 : 17,
-    baseRyMin * 0.92,
-    baseRyMax * 0.98,
-    0.95,
-    0.38,
-    0.74
-  );
+  // Add deliberate loose individual grains drifting slightly outward on both irregular flanks
+  const strayCount = isMobile ? 14 : 28;
+  for (let s = 0; s < strayCount; s++) {
+    const y = 0.06 + rng() * 0.88;
+    const isLeft = rng() < 0.56;
+    const baseEdge = isLeft ? leftContour(y) : rightContour(y);
+    const x = baseEdge + (isLeft ? -1 : 1) * (0.045 + rng() * 0.065);
+    const ry = baseRyMin * (0.74 + rng() * 0.36);
+    layer2.push(createIsotropicGrain(x, y, ry, safeAsp, rng() * Math.PI * 2, rng, rng()));
+  }
 
-  // Foreground obstacle grains (Layer 1 + Layer 2)
+  // Prominent foreground Hero Grain near inlet-center for the Stage 3 pore zoom
+  const heroY = 0.5;
+  const heroX = leftContour(heroY) + 0.055;
+  const heroRy = isMobile ? 0.024 : 0.0215;
+  const heroGrainObj = createIsotropicGrain(heroX, heroY, heroRy, safeAsp, 0.72, mulberry32(9911), 0.777);
+  layer2.push(heroGrainObj);
+
   const obstacleGrains = [...layer1, ...layer2];
 
-  // Build spatial grid acceleration for fast SDF generation across ~750+ granules
+  // Spatial grid for fast SDF generation across all mound granules
   const gridW = isMobile ? 160 : 256;
-  const gridH = isMobile ? 80 : 120;
+  const gridH = isMobile ? 80 : 128;
   const total = gridW * gridH;
   const sdf = new Float32Array(total);
   const normX = new Float32Array(total);
@@ -304,13 +324,9 @@ export function buildGrainBed(aspect = 3.0, isMobile = false) {
     for (let i = 0; i < gridW; i++) {
       const px = (i + 0.5) / gridW;
       const idx = j * gridW + i;
-      if (px < bedStart - 0.04 || px > bedEnd + 0.04) {
-        sdf[idx] = 0.08;
-        continue;
-      }
       const bx = Math.min(bucketCols - 1, Math.floor(px * bucketCols));
       const candidates = buckets[by * bucketCols + bx];
-      let minD = 0.08;
+      let minD = 0.09;
       for (let k = 0; k < candidates.length; k++) {
         const g = candidates[k];
         if (px < g.minX - pad || px > g.maxX + pad || py < g.minY - pad || py > g.maxY + pad) continue;
@@ -322,7 +338,6 @@ export function buildGrainBed(aspect = 3.0, isMobile = false) {
     }
   }
 
-  // Outward surface normals
   for (let j = 0; j < gridH; j++) {
     const jm = Math.max(0, j - 1);
     const jp = Math.min(gridH - 1, j + 1);
@@ -338,7 +353,7 @@ export function buildGrainBed(aspect = 3.0, isMobile = false) {
     }
   }
 
-  // Solve obstacle-deflected flow around all individual granules
+  // Obstacle-deflected flow solver
   const vx = new Float32Array(total);
   const vy = new Float32Array(total);
   const pressure = new Float32Array(total);
@@ -354,7 +369,7 @@ export function buildGrainBed(aspect = 3.0, isMobile = false) {
         vy[idx] = 0;
       } else {
         vx[idx] = 1.0;
-        vy[idx] = Math.sin(py * 12.0 + px * 4.0) * 0.04;
+        vy[idx] = Math.sin(py * 10.0 + px * 3.5) * 0.04;
         if (sdf[idx] < 0.015) {
           const nx = normX[idx];
           const ny = normY[idx];
@@ -383,7 +398,6 @@ export function buildGrainBed(aspect = 3.0, isMobile = false) {
         div[idx] = -0.5 * (vR - vL + vD - vU);
       }
     }
-
     for (let pIter = 0; pIter < 12; pIter++) {
       for (let j = 1; j < gridH - 1; j++) {
         for (let i = 1; i < gridW - 1; i++) {
@@ -397,7 +411,6 @@ export function buildGrainBed(aspect = 3.0, isMobile = false) {
         }
       }
     }
-
     for (let j = 1; j < gridH - 1; j++) {
       for (let i = 1; i < gridW - 1; i++) {
         const idx = j * gridW + i;
@@ -432,50 +445,59 @@ export function buildGrainBed(aspect = 3.0, isMobile = false) {
     const i10 = y0 * gridW + x1;
     const i01 = y1 * gridW + x0;
     const i11 = y1 * gridW + x1;
-    const top = arr[i00] * (1 - fx) + arr[i10] * fx;
-    const bot = arr[i01] * (1 - fx) + arr[i11] * fx;
-    return top * (1 - fy) + bot * fy;
+    return (
+      (arr[i00] * (1 - fx) + arr[i10] * fx) * (1 - fy) +
+      (arr[i01] * (1 - fx) + arr[i11] * fx) * fy
+    );
   };
 
-  const sampleSDF = (u, v) => ({
-    d: sampleGrid(sdf, u, v),
-    nx: sampleGrid(normX, u, v),
-    ny: sampleGrid(normY, u, v),
-  });
-
-  const sampleFlow = (u, v) => ({
-    vx: sampleGrid(vx, u, v),
-    vy: sampleGrid(vy, u, v),
-  });
-
+  // Encode exact contour-following clarity in channel A so water transition matches the irregular heap shape
   const flowTextureData = new Uint8Array(total * 4);
-  for (let i = 0; i < total; i++) {
-    const gx = i % gridW;
-    const px = (gx + 0.5) / gridW;
-    const encVx = Math.max(0, Math.min(255, Math.round((vx[i] * 0.38 + 0.25) * 255)));
-    const encVy = Math.max(0, Math.min(255, Math.round((vy[i] * 0.38 + 0.5) * 255)));
-    const encSdf = Math.max(0, Math.min(255, Math.round((sdf[i] * 8.0 + 0.35) * 255)));
-    const bedZone = px < bedStart ? 0 : px > bedEnd ? 255 : Math.round(((px - bedStart) / bedWidth) * 255);
-    const off = i * 4;
-    flowTextureData[off] = encVx;
-    flowTextureData[off + 1] = encVy;
-    flowTextureData[off + 2] = encSdf;
-    flowTextureData[off + 3] = bedZone;
+  for (let j = 0; j < gridH; j++) {
+    const py = (j + 0.5) / gridH;
+    const l = leftContour(py);
+    const r = rightContour(py);
+    const wContour = Math.max(0.18, r - l);
+    for (let i = 0; i < gridW; i++) {
+      const px = (i + 0.5) / gridW;
+      const idx = j * gridW + i;
+      const encVx = Math.max(0, Math.min(255, Math.round((vx[idx] * 0.38 + 0.25) * 255)));
+      const encVy = Math.max(0, Math.min(255, Math.round((vy[idx] * 0.38 + 0.5) * 255)));
+      const encSdf = Math.max(0, Math.min(255, Math.round((sdf[idx] * 8.0 + 0.35) * 255)));
+
+      let t = (px - (l - 0.03)) / (wContour + 0.06);
+      t = Math.max(0, Math.min(1, t));
+      const smoothClarity = t * t * (3 - 2 * t);
+      const off = idx * 4;
+      flowTextureData[off] = encVx;
+      flowTextureData[off + 1] = encVy;
+      flowTextureData[off + 2] = encSdf;
+      flowTextureData[off + 3] = Math.round(smoothClarity * 255);
+    }
   }
 
   return {
     aspect,
-    bedStart,
-    bedEnd,
+    leftContour,
+    rightContour,
+    heroGrain: { x: heroGrainObj.cx, y: heroGrainObj.cy, r: heroRy },
     gridW,
     gridH,
     flowTextureData,
-    sampleSDF,
-    sampleFlow,
+    sampleSDF: (u, v) => ({
+      d: sampleGrid(sdf, u, v),
+      nx: sampleGrid(normX, u, v),
+      ny: sampleGrid(normY, u, v),
+    }),
+    sampleFlow: (u, v) => ({
+      vx: sampleGrid(vx, u, v),
+      vy: sampleGrid(vy, u, v),
+    }),
     layers: [
-      { depth: 0.2, grains: layer0, mesh: buildGrainMeshVertices(layer0, 0.2, safeAsp) },
-      { depth: 0.6, grains: layer1, mesh: buildGrainMeshVertices(layer1, 0.6, safeAsp) },
-      { depth: 0.96, grains: layer2, mesh: buildGrainMeshVertices(layer2, 0.96, safeAsp) },
+      { depth: 0.08, grains: farBgGrains, mesh: buildGrainMeshVertices(farBgGrains, 0.08, safeAsp) },
+      { depth: 0.28, grains: layer0, mesh: buildGrainMeshVertices(layer0, 0.28, safeAsp) },
+      { depth: 0.64, grains: layer1, mesh: buildGrainMeshVertices(layer1, 0.64, safeAsp) },
+      { depth: 0.98, grains: layer2, mesh: buildGrainMeshVertices(layer2, 0.98, safeAsp) },
     ],
   };
 }

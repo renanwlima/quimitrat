@@ -3,7 +3,7 @@ import { buildGrainBed } from '../webgl/grainBed';
 import { ImpuritySystem } from '../webgl/impuritySystem';
 import { FiltrationRenderer } from '../webgl/filtrationRenderer';
 
-export default function FiltrationCanvas() {
+export default function FiltrationCanvas({ cameraRef, onBedReady }) {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
 
@@ -37,6 +37,8 @@ export default function FiltrationCanvas() {
     canvas.height = dims.pxH;
 
     let bed = buildGrainBed(dims.aspect, dims.isMobile);
+    if (onBedReady) onBedReady(bed);
+
     let impurities = new ImpuritySystem(bed, dims.isMobile ? 150 : 380);
     impurities.prewarm(360);
 
@@ -49,8 +51,14 @@ export default function FiltrationCanvas() {
     let lastTime = performance.now();
     let elapsedSim = 0;
 
+    // Smooth camera damping for Seasats-style tactile feel
+    const currentCam = { x: 0.5, y: 0.5, zoom: 1.0 };
+
+    const getTargetCam = () => cameraRef?.current || { x: 0.5, y: 0.5, zoom: 1.0 };
+
     const drawSingleFrame = () => {
-      renderer.render(elapsedSim);
+      const target = getTargetCam();
+      renderer.render(elapsedSim, reducedMotion ? { x: 0.5, y: 0.5, zoom: 1.0 } : target);
     };
 
     const tick = (now) => {
@@ -63,8 +71,14 @@ export default function FiltrationCanvas() {
       lastTime = now;
       elapsedSim += dt;
 
+      const target = getTargetCam();
+      const camSmooth = 1 - Math.exp(-dt * 9.5);
+      currentCam.x += (target.x - currentCam.x) * camSmooth;
+      currentCam.y += (target.y - currentCam.y) * camSmooth;
+      currentCam.zoom += (target.zoom - currentCam.zoom) * camSmooth;
+
       impurities.step(dt);
-      renderer.render(elapsedSim);
+      renderer.render(elapsedSim, currentCam);
 
       rafId = window.requestAnimationFrame(tick);
     };
@@ -90,7 +104,7 @@ export default function FiltrationCanvas() {
     drawSingleFrame();
     ensureLoop();
 
-    // Observe ONLY container contentRect; update internal buffer only when pixel size actually changes
+    // Observe ONLY container contentRect; update canvas internal buffer only when pixel size changes
     const resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
@@ -108,6 +122,7 @@ export default function FiltrationCanvas() {
 
       if (aspectChanged) {
         bed = buildGrainBed(next.aspect, next.isMobile);
+        if (onBedReady) onBedReady(bed);
         const targetCount = next.isMobile ? 150 : 380;
         if (targetCount !== impurities.count) {
           impurities = new ImpuritySystem(bed, targetCount);
@@ -158,20 +173,15 @@ export default function FiltrationCanvas() {
       motionQuery.removeEventListener('change', onMotionChange);
       renderer.destroy();
     };
-  }, []);
+  }, [cameraRef, onBedReady]);
 
   return (
     <div
       ref={containerRef}
-      className="qm-filtration-band"
-      aria-label="Animação de água com impurezas atravessando leito de carvão ativado granulado e saindo tratada"
+      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
+      aria-label="Animação de filtração em leito orgânico de carvão ativado"
     >
       <canvas ref={canvasRef} className="qm-filtration-canvas" />
-
-      <div className="qm-flow-labels">
-        <span className="qm-flow-tag">Entra com impurezas</span>
-        <span className="qm-flow-tag">Sai tratada</span>
-      </div>
     </div>
   );
 }

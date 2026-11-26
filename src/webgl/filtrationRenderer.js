@@ -1,10 +1,10 @@
 /**
- * Quimitrat — WebGL Activated Carbon Filtration Renderer (with Canvas 2D fallback)
- *
- * - Light #EEF1F2 initial clear color (no black flash on load)
- * - Water: warm light-amber turbid inlet -> smooth transition in bed -> nearly colorless pale light-blue outlet with subtle low-contrast caustics (no bright lightning veins)
- * - Grains: smooth domed rough matte charcoal surface + fine dark micropores + contact shadows between granules (no flat low-poly facets)
- * - Impurities: crisp irregular solid brown flecks (no cross shapes, no checker pattern), adhering visibly on inlet grain surfaces
+ * Quimitrat — Camera-Driven WebGL Filtration Renderer
+ * - Supports GPU camera tracking (uCamCenter, uCamZoom) for the Seasats-style scroll story
+ * - Water clarity follows the exact organic bed contour (amber #C8964A inlet -> clear #BFE3E8/#F4F7F8 outlet)
+ * - Far background edge grains fade slightly into depth/softness
+ * - Tight dark contact shadows (minimal gray blur)
+ * - Zoom-adaptive micropores remain crisp when inspecting a single grain up close
  */
 
 const WATER_VERT = `
@@ -23,7 +23,8 @@ varying vec2 vUv;
 uniform sampler2D uFlowMap;
 uniform float uTime;
 uniform float uAspect;
-uniform vec2 uBedRange;
+uniform vec2 uCamCenter;
+uniform float uCamZoom;
 
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -53,48 +54,38 @@ float fbm(vec2 p) {
 }
 
 void main() {
-  vec2 uv = vUv;
+  vec2 uv = clamp(uCamCenter + (vUv - 0.5) / uCamZoom, vec2(0.0), vec2(1.0));
   vec4 field = texture2D(uFlowMap, uv);
   vec2 flow = vec2((field.r - 0.25) / 0.38, (field.g - 0.5) / 0.38);
   float sdf = (field.b - 0.35) / 8.0;
+  float contourClarity = field.a; // Follows the organic advancing/retreating contour of the mound
 
-  // Gradual clarification inside the carbon column
-  float softFront = (noise(vec2(uv.y * 9.0, 2.3)) - 0.5) * 0.025;
-  float clarity = smoothstep(uBedRange.x + 0.01 + softFront, uBedRange.y - 0.02 + softFront, uv.x);
-  clarity = smoothstep(0.0, 1.0, clarity);
-
-  // Flow-advected organic current & gentle turbidity wisps
   vec2 p = vec2(uv.x * uAspect, uv.y);
-  vec2 adv = p - flow * uTime * 0.19;
+  vec2 adv = p - flow * uTime * 0.18;
   float waveA = fbm(adv * vec2(2.3, 6.2) + vec2(0.0, uTime * 0.04));
   float waveB = fbm(adv * vec2(4.4, 11.0) - flow * uTime * 0.14);
   float ripples = waveA * 0.6 + waveB * 0.4;
 
-  // Light warm amber turbid water (inlet) — not dark muddy olive
-  vec3 amberBase  = vec3(0.83, 0.72, 0.49);
-  vec3 amberLight = vec3(0.90, 0.81, 0.60);
-  vec3 amberSilt  = vec3(0.75, 0.62, 0.38);
-  vec3 turbidCol  = mix(amberBase, amberLight, ripples);
-  turbidCol = mix(turbidCol, amberSilt, smoothstep(0.55, 0.92, waveB) * 0.32 * (1.0 - clarity));
+  // Light warm amber inlet palette derived around #C8964A + #F4F7F8
+  vec3 amberLight = vec3(0.88, 0.77, 0.57);
+  vec3 amberWarm  = vec3(0.784, 0.588, 0.290); // #C8964A
+  vec3 amberSilt  = vec3(0.73, 0.54, 0.27);
+  vec3 turbidCol  = mix(amberWarm * 1.08, amberLight, ripples * 0.85 + 0.12);
+  turbidCol = mix(turbidCol, amberSilt, smoothstep(0.56, 0.92, waveB) * 0.26 * (1.0 - contourClarity));
 
-  // Nearly colorless, very pale clear light-blue treated water (outlet)
-  vec3 clearBase  = vec3(0.89, 0.94, 0.96);
-  vec3 clearPale  = vec3(0.94, 0.97, 0.99);
-  // Subtle low-contrast soft caustic shimmer (NO sharp bright veins / lightning streaks)
+  // Crystal clear outlet derived from #BFE3E8 (water) and #F4F7F8 (ice white)
+  vec3 clearIce   = vec3(0.957, 0.969, 0.973); // #F4F7F8
+  vec3 clearAqua  = vec3(0.749, 0.890, 0.910); // #BFE3E8
   float softCaustic = fbm(p * vec2(3.1, 4.8) + vec2(-uTime * 0.13, uTime * 0.07));
-  vec3 clearCol = mix(clearBase, clearPale, ripples * 0.65 + 0.25);
-  clearCol += vec3(0.032, 0.038, 0.042) * smoothstep(0.45, 0.85, softCaustic);
+  vec3 clearCol = mix(clearAqua * 1.03, clearIce, ripples * 0.55 + 0.32);
+  clearCol += vec3(0.022, 0.026, 0.028) * smoothstep(0.45, 0.85, softCaustic);
 
-  vec3 waterCol = mix(turbidCol, clearCol, clarity);
+  vec3 waterCol = mix(turbidCol, clearCol, contourClarity);
 
-  // Gentle depth darkening inside tight interstitial gaps between carbon granules
-  float bedZone = smoothstep(uBedRange.x - 0.02, uBedRange.x + 0.015, uv.x) *
-                  (1.0 - smoothstep(uBedRange.y - 0.015, uBedRange.y + 0.02, uv.x));
-  float gapAO = smoothstep(0.024, -0.005, sdf) * bedZone;
-  waterCol *= 1.0 - gapAO * 0.42;
-
-  // Very subtle bottom shading across the cross section
-  waterCol *= mix(1.01, 0.93, smoothstep(0.1, 0.95, uv.y));
+  // Clean subtle crevice darkening only deep inside tight channels (reduced gray blur)
+  float insideMound = smoothstep(0.08, 0.22, contourClarity) * (1.0 - smoothstep(0.82, 0.96, contourClarity));
+  float gapAO = smoothstep(0.012, -0.002, sdf) * insideMound;
+  waterCol *= 1.0 - gapAO * 0.26;
 
   gl_FragColor = vec4(waterCol, 1.0);
 }
@@ -103,10 +94,13 @@ void main() {
 const SHADOW_VERT = `
 attribute vec2 aPos;
 attribute float aEdge;
+uniform vec2 uCamCenter;
+uniform float uCamZoom;
 varying float vEdge;
 void main() {
   vEdge = aEdge;
-  vec2 clip = vec2(aPos.x * 2.0 - 1.0, 1.0 - aPos.y * 2.0);
+  vec2 screenPos = (aPos - uCamCenter) * uCamZoom + 0.5;
+  vec2 clip = vec2(screenPos.x * 2.0 - 1.0, 1.0 - screenPos.y * 2.0);
   gl_Position = vec4(clip, 0.0, 1.0);
 }
 `;
@@ -115,8 +109,8 @@ const SHADOW_FRAG = `
 precision mediump float;
 varying float vEdge;
 void main() {
-  float alpha = smoothstep(1.0, 0.15, vEdge) * 0.58;
-  gl_FragColor = vec4(0.03, 0.035, 0.04, alpha);
+  float alpha = smoothstep(1.0, 0.44, vEdge) * 0.52;
+  gl_FragColor = vec4(0.055, 0.065, 0.075, alpha);
 }
 `;
 
@@ -126,6 +120,8 @@ attribute vec2 aLocal;
 attribute float aEdge;
 attribute float aSeed;
 attribute float aDepth;
+uniform vec2 uCamCenter;
+uniform float uCamZoom;
 varying vec2 vUv;
 varying vec2 vLocal;
 varying float vEdge;
@@ -137,7 +133,8 @@ void main() {
   vEdge = aEdge;
   vSeed = aSeed;
   vDepth = aDepth;
-  vec2 clip = vec2(aPos.x * 2.0 - 1.0, 1.0 - aPos.y * 2.0);
+  vec2 screenPos = (aPos - uCamCenter) * uCamZoom + 0.5;
+  vec2 clip = vec2(screenPos.x * 2.0 - 1.0, 1.0 - screenPos.y * 2.0);
   gl_Position = vec4(clip, 0.0, 1.0);
 }
 `;
@@ -150,6 +147,7 @@ varying float vEdge;
 varying float vSeed;
 varying float vDepth;
 uniform float uAspect;
+uniform float uCamZoom;
 
 float hash21(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -178,7 +176,6 @@ float fbm(vec2 p) {
   return v;
 }
 
-// Stochastic fine dark micropores (activated carbon surface pitting)
 float finePore(vec2 p, float scale) {
   vec2 q = p * scale;
   vec2 cell = floor(q);
@@ -195,65 +192,71 @@ float finePore(vec2 p, float scale) {
 void main() {
   vec2 worldP = vec2(vUv.x * uAspect, vUv.y) + vec2(vSeed * 4.3, vSeed * 6.7);
 
-  // Continuous domed macro normal perturbed strongly by matte charcoal bump roughness (NO flat low-poly facets)
   float r = clamp(vEdge, 0.0, 1.0);
   vec2 radialDir = length(vLocal) > 0.001 ? normalize(vLocal) : vec2(0.0, 0.0);
-  vec3 domeN = normalize(vec3(radialDir.x * r * 0.88, radialDir.y * r * 0.88, sqrt(max(0.08, 1.0 - r * r * 0.72))));
+  vec3 domeN = normalize(vec3(radialDir.x * r * 0.9, radialDir.y * r * 0.9, sqrt(max(0.06, 1.0 - r * r * 0.74))));
 
-  float eps = 0.0016;
+  float eps = 0.0015 / max(1.0, uCamZoom * 0.6);
   float bumpC = fbm(worldP * 115.0);
   float bumpX = fbm((worldP + vec2(eps, 0.0)) * 115.0);
   float bumpY = fbm((worldP + vec2(0.0, eps)) * 115.0);
-  float microGrit = vnoise(worldP * 290.0);
+  float microGrit = vnoise(worldP * 310.0);
 
-  vec3 N = normalize(domeN + vec3((bumpC - bumpX) * 4.2, (bumpC - bumpY) * 4.2, 0.0));
-  N = normalize(N + vec3((microGrit - 0.5) * 0.42, (bumpC - 0.5) * 0.36, 0.0));
+  vec3 N = normalize(domeN + vec3((bumpC - bumpX) * 4.4, (bumpC - bumpY) * 4.4, 0.0));
+  N = normalize(N + vec3((microGrit - 0.5) * 0.44, (bumpC - 0.5) * 0.36, 0.0));
 
-  // Fine multi-scale dark activated carbon micropores
+  // Fine dark micropores (extra ultra-fine pore octave becomes crisp when camera zooms into a grain)
   float p1 = finePore(worldP, 95.0);
-  float p2 = finePore(worldP + vec2(17.1, 9.4), 195.0);
-  float p3 = finePore(worldP + vec2(5.3, 31.8), 320.0);
-  float poreMask = clamp(p1 * 0.85 + p2 * 0.65 + p3 * 0.45, 0.0, 1.0);
+  float p2 = finePore(worldP + vec2(17.1, 9.4), 210.0);
+  float p3 = finePore(worldP + vec2(5.3, 31.8), 380.0);
+  float zoomDetail = smoothstep(1.3, 2.8, uCamZoom);
+  float p4 = zoomDetail > 0.01 ? finePore(worldP + vec2(29.7, 11.1), 620.0) * zoomDetail : 0.0;
+  float poreMask = clamp(p1 * 0.85 + p2 * 0.65 + p3 * 0.48 + p4 * 0.55, 0.0, 1.0);
 
-  // Soft diffused top-left overhead light + mild bounce
   vec3 keyDir = normalize(vec3(-0.48, -0.58, 0.66));
   vec3 fillDir = normalize(vec3(0.55, 0.32, 0.77));
   float diffKey = max(dot(N, keyDir), 0.0);
   float diffFill = max(dot(N, fillDir), 0.0);
 
-  // Matte porous charcoal graphite (#090A0C to #292E34)
+  // Keep existing matte charcoal color palette (#14181B graphite core)
   float toneVar = 0.86 + fract(vSeed * 17.3) * 0.28;
-  vec3 baseDark = vec3(0.036, 0.040, 0.046);
-  vec3 midChar  = vec3(0.11, 0.12, 0.132) * toneVar;
-  vec3 highChar = vec3(0.19, 0.205, 0.222) * toneVar;
+  vec3 baseDark = vec3(0.055, 0.065, 0.075);
+  vec3 midChar  = vec3(0.115, 0.128, 0.142) * toneVar;
+  vec3 highChar = vec3(0.205, 0.222, 0.240) * toneVar;
 
-  vec3 col = baseDark + midChar * (0.25 + diffKey * 0.78) + highChar * pow(diffKey, 1.8) * 0.34;
-  col += vec3(0.035, 0.04, 0.046) * diffFill * 0.35;
+  vec3 col = baseDark + midChar * (0.28 + diffKey * 0.82) + highChar * pow(diffKey, 1.7) * 0.38;
+  col += vec3(0.036, 0.042, 0.048) * diffFill * 0.35;
 
-  // Rough matte texture contrast + carved dark micropores
-  col *= mix(0.76, 1.14, bumpC * 0.6 + microGrit * 0.4);
-  col *= (1.0 - poreMask * 0.74);
+  col *= mix(0.76, 1.15, bumpC * 0.6 + microGrit * 0.4);
+  col *= (1.0 - poreMask * 0.78);
 
-  // Soft depth darkening on recessed layers + perimeter contact AO
-  float depthShade = mix(0.48, 1.04, vDepth);
-  float edgeAO = smoothstep(0.68, 1.0, r);
-  col *= depthShade * (1.0 - edgeAO * 0.5);
+  // Gentle depth darkening + clean rim AO
+  float edgeAO = smoothstep(0.72, 1.0, r);
+  col *= (1.0 - edgeAO * 0.42);
 
-  gl_FragColor = vec4(col, 1.0);
+  // Far background fringe grains (depth < 0.15): softer edge + slightly lighter water depth fade
+  float farMask = 1.0 - smoothstep(0.08, 0.22, vDepth);
+  vec3 waterFog = mix(vec3(0.68, 0.58, 0.42), vec3(0.62, 0.76, 0.80), smoothstep(0.28, 0.72, vUv.x));
+  col = mix(col, mix(col * 1.18, waterFog, 0.42), farMask);
+  float alpha = mix(1.0, smoothstep(1.0, 0.74, r) * 0.78, farMask);
+
+  gl_FragColor = vec4(col, alpha);
 }
 `;
 
 const IMPURITY_VERT = `
 attribute vec2 aLocal;
 attribute vec2 aCenter;
-attribute vec2 aSizeRot;   // x: radius, y: angle
-attribute vec4 aProps;     // x: aspect, y: shapeSeed, z: tone, w: stateNorm
+attribute vec2 aSizeRot;
+attribute vec4 aProps;
 attribute float aAlpha;
 
 varying vec2 vLocal;
 varying vec4 vProps;
 varying float vAlpha;
 uniform float uAspect;
+uniform vec2 uCamCenter;
+uniform float uCamZoom;
 
 void main() {
   float r = aSizeRot.x;
@@ -268,7 +271,8 @@ void main() {
   vProps = aProps;
   vAlpha = aAlpha;
 
-  vec2 clip = vec2(pos.x * 2.0 - 1.0, 1.0 - pos.y * 2.0);
+  vec2 screenPos = (pos - uCamCenter) * uCamZoom + 0.5;
+  vec2 clip = vec2(screenPos.x * 2.0 - 1.0, 1.0 - screenPos.y * 2.0);
   gl_Position = vec4(clip, 0.0, 1.0);
 }
 `;
@@ -284,26 +288,23 @@ void main() {
   float seed = vProps.y;
   float tone = vProps.z;
 
-  // Crisp irregular organic fleck strictly contained within the quad (NO crosses, NO checker pattern)
   float ang = atan(vLocal.y, vLocal.x);
   float lobe = 1.0
     + 0.16 * cos(ang * 2.0 + seed * 1.9)
     + 0.12 * sin(ang * 3.0 - seed * 3.1)
     + 0.08 * cos(ang * 4.0 + seed * 5.7);
 
-  // Max lobe ~1.36 * 0.60 = 0.816 < 1.0 so corners never clip into crosses
   float dist = length(vLocal) / (0.60 * lobe);
   if (dist > 1.0) discard;
 
   float edgeSharp = smoothstep(1.0, 0.72, dist);
 
-  // Solid natural brown sediment tones (dark umber -> warm roasted brown -> light silt brown)
-  vec3 umber = vec3(0.24, 0.14, 0.07);
-  vec3 brown = vec3(0.42, 0.25, 0.12);
-  vec3 warmBrown = vec3(0.56, 0.36, 0.18);
+  vec3 umber = vec3(0.28, 0.16, 0.08);
+  vec3 brown = vec3(0.48, 0.30, 0.14);
+  vec3 amberBrown = vec3(0.70, 0.48, 0.22);
   vec3 col = tone < 0.5
     ? mix(umber, brown, tone * 2.0)
-    : mix(brown, warmBrown, (tone - 0.5) * 2.0);
+    : mix(brown, amberBrown, (tone - 0.5) * 2.0);
 
   gl_FragColor = vec4(col, vAlpha * edgeSharp);
 }
@@ -386,7 +387,8 @@ export class FiltrationRenderer {
       uFlowMap: gl.getUniformLocation(this.waterProg, 'uFlowMap'),
       uTime: gl.getUniformLocation(this.waterProg, 'uTime'),
       uAspect: gl.getUniformLocation(this.waterProg, 'uAspect'),
-      uBedRange: gl.getUniformLocation(this.waterProg, 'uBedRange'),
+      uCamCenter: gl.getUniformLocation(this.waterProg, 'uCamCenter'),
+      uCamZoom: gl.getUniformLocation(this.waterProg, 'uCamZoom'),
     };
 
     this.flowTex = gl.createTexture();
@@ -400,6 +402,8 @@ export class FiltrationRenderer {
     this.shadowLocs = {
       aPos: gl.getAttribLocation(this.shadowProg, 'aPos'),
       aEdge: gl.getAttribLocation(this.shadowProg, 'aEdge'),
+      uCamCenter: gl.getUniformLocation(this.shadowProg, 'uCamCenter'),
+      uCamZoom: gl.getUniformLocation(this.shadowProg, 'uCamZoom'),
     };
 
     this.grainProg = createProgram(gl, GRAIN_VERT, GRAIN_FRAG);
@@ -410,6 +414,8 @@ export class FiltrationRenderer {
       aSeed: gl.getAttribLocation(this.grainProg, 'aSeed'),
       aDepth: gl.getAttribLocation(this.grainProg, 'aDepth'),
       uAspect: gl.getUniformLocation(this.grainProg, 'uAspect'),
+      uCamCenter: gl.getUniformLocation(this.grainProg, 'uCamCenter'),
+      uCamZoom: gl.getUniformLocation(this.grainProg, 'uCamZoom'),
     };
 
     this.layerBuffers = [];
@@ -422,6 +428,8 @@ export class FiltrationRenderer {
       aProps: gl.getAttribLocation(this.impProg, 'aProps'),
       aAlpha: gl.getAttribLocation(this.impProg, 'aAlpha'),
       uAspect: gl.getUniformLocation(this.impProg, 'uAspect'),
+      uCamCenter: gl.getUniformLocation(this.impProg, 'uCamCenter'),
+      uCamZoom: gl.getUniformLocation(this.impProg, 'uCamZoom'),
     };
     this.impBuf = gl.createBuffer();
     this.impVertexData = new Float32Array(this.impurities.count * 6 * 11);
@@ -490,22 +498,26 @@ export class FiltrationRenderer {
     return true;
   }
 
-  render(timeSec) {
+  render(timeSec, cam = { x: 0.5, y: 0.5, zoom: 1.0 }) {
     if (this.mode === 'webgl') {
-      this.renderWebGL(timeSec);
+      this.renderWebGL(timeSec, cam);
     } else {
-      this.renderCanvas2D(timeSec);
+      this.renderCanvas2D(cam);
     }
   }
 
-  renderWebGL(timeSec) {
+  renderWebGL(timeSec, cam) {
     if (!this.syncViewport()) return;
     const gl = this.gl;
+    const camX = cam.x ?? 0.5;
+    const camY = cam.y ?? 0.5;
+    const camZ = cam.zoom ?? 1.0;
 
-    gl.clearColor(0.933, 0.945, 0.949, 1.0);
+    // #F4F7F8 ice white clear background
+    gl.clearColor(0.957, 0.969, 0.973, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    // Pass 1: Flowing Water Background
+    // Pass 1: Contour-Following Water
     gl.useProgram(this.waterProg);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.waterQuadBuf);
     gl.enableVertexAttribArray(this.waterLocs.aPos);
@@ -516,11 +528,12 @@ export class FiltrationRenderer {
     gl.uniform1i(this.waterLocs.uFlowMap, 0);
     gl.uniform1f(this.waterLocs.uTime, timeSec);
     gl.uniform1f(this.waterLocs.uAspect, this.bed.aspect);
-    gl.uniform2f(this.waterLocs.uBedRange, this.bed.bedStart, this.bed.bedEnd);
+    gl.uniform2f(this.waterLocs.uCamCenter, camX, camY);
+    gl.uniform1f(this.waterLocs.uCamZoom, camZ);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.disableVertexAttribArray(this.waterLocs.aPos);
 
-    // Pass 2: 3 Depth Layers of Contact Shadows + Compact Matte Carbon Granules
+    // Pass 2: 4 Layers of Contact Shadows + Compact Charcoal Grains
     const FSIZE = 4;
     for (let li = 0; li < this.layerBuffers.length; li++) {
       const lb = this.layerBuffers[li];
@@ -532,6 +545,8 @@ export class FiltrationRenderer {
         gl.vertexAttribPointer(this.shadowLocs.aPos, 2, gl.FLOAT, false, 3 * FSIZE, 0);
         gl.enableVertexAttribArray(this.shadowLocs.aEdge);
         gl.vertexAttribPointer(this.shadowLocs.aEdge, 1, gl.FLOAT, false, 3 * FSIZE, 2 * FSIZE);
+        gl.uniform2f(this.shadowLocs.uCamCenter, camX, camY);
+        gl.uniform1f(this.shadowLocs.uCamZoom, camZ);
         gl.drawArrays(gl.TRIANGLES, 0, lb.shadowCount);
         gl.disableVertexAttribArray(this.shadowLocs.aPos);
         gl.disableVertexAttribArray(this.shadowLocs.aEdge);
@@ -552,6 +567,8 @@ export class FiltrationRenderer {
         gl.vertexAttribPointer(this.grainLocs.aDepth, 1, gl.FLOAT, false, 7 * FSIZE, 6 * FSIZE);
 
         gl.uniform1f(this.grainLocs.uAspect, this.bed.aspect);
+        gl.uniform2f(this.grainLocs.uCamCenter, camX, camY);
+        gl.uniform1f(this.grainLocs.uCamZoom, camZ);
         gl.drawArrays(gl.TRIANGLES, 0, lb.grainCount);
 
         gl.disableVertexAttribArray(this.grainLocs.aPos);
@@ -562,7 +579,7 @@ export class FiltrationRenderer {
       }
     }
 
-    // Pass 3: Stateful Impurity Particles
+    // Pass 3: Stateful Brown Impurity Particles
     const imp = this.impurities;
     const data = this.impVertexData;
     const corners = [
@@ -621,6 +638,8 @@ export class FiltrationRenderer {
       gl.vertexAttribPointer(this.impLocs.aAlpha, 1, gl.FLOAT, false, 11 * FSIZE, 10 * FSIZE);
 
       gl.uniform1f(this.impLocs.uAspect, this.bed.aspect);
+      gl.uniform2f(this.impLocs.uCamCenter, camX, camY);
+      gl.uniform1f(this.impLocs.uCamZoom, camZ);
       gl.drawArrays(gl.TRIANGLES, 0, vertCount);
 
       gl.disableVertexAttribArray(this.impLocs.aLocal);
@@ -631,43 +650,41 @@ export class FiltrationRenderer {
     }
   }
 
-  renderCanvas2D(timeSec) {
+  renderCanvas2D(cam) {
     const ctx = this.ctx2d;
     const w = this.canvas.width;
     const h = this.canvas.height;
     if (!ctx || w === 0 || h === 0) return;
 
+    const camX = cam.x ?? 0.5;
+    const camY = cam.y ?? 0.5;
+    const camZ = cam.zoom ?? 1.0;
+
+    ctx.save();
     const grad = ctx.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0.0, '#E3C992');
-    grad.addColorStop(this.bed.bedStart, '#DFC388');
-    grad.addColorStop(0.5, '#C8D8DA');
-    grad.addColorStop(this.bed.bedEnd, '#E4F0F5');
-    grad.addColorStop(1.0, '#EDF5F9');
+    grad.addColorStop(0.0, '#D9AF6B');
+    grad.addColorStop(0.28, '#C8964A');
+    grad.addColorStop(0.55, '#BFD2D5');
+    grad.addColorStop(0.75, '#BFE3E8');
+    grad.addColorStop(1.0, '#F4F7F8');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
+    ctx.translate(w * 0.5, h * 0.5);
+    ctx.scale(camZ, camZ);
+    ctx.translate(-camX * w, -camY * h);
+
     for (let li = 0; li < this.bed.layers.length; li++) {
       const layer = this.bed.layers[li];
-      const baseTone = li === 0 ? '#111417' : li === 1 ? '#1B1F24' : '#252A30';
+      const tone = li === 0 ? 'rgba(60, 70, 74, 0.55)' : li === 1 ? '#14181B' : li === 2 ? '#1D2226' : '#262C31';
       for (const g of layer.grains) {
-        ctx.beginPath();
-        g.outer.forEach(([px, py], idx) => {
-          const x = px * w + 3;
-          const y = py * h + 4;
-          if (idx === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
-        ctx.fill();
-
         ctx.beginPath();
         g.outer.forEach(([px, py], idx) => {
           if (idx === 0) ctx.moveTo(px * w, py * h);
           else ctx.lineTo(px * w, py * h);
         });
         ctx.closePath();
-        ctx.fillStyle = baseTone;
+        ctx.fillStyle = tone;
         ctx.fill();
       }
     }
@@ -676,18 +693,12 @@ export class FiltrationRenderer {
     for (let i = 0; i < imp.count; i++) {
       const a = imp.opacity[i];
       if (a <= 0.01) continue;
-      const cx = imp.x[i] * w;
-      const cy = imp.y[i] * h;
-      const r = imp.size[i] * h;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(imp.angle[i]);
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.7, 0, Math.PI * 2);
+      ctx.arc(imp.x[i] * w, imp.y[i] * h, imp.size[i] * h * 0.7, 0, Math.PI * 2);
       ctx.fillStyle = `rgba(92, 54, 26, ${a.toFixed(2)})`;
       ctx.fill();
-      ctx.restore();
     }
+    ctx.restore();
   }
 
   destroy() {

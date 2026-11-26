@@ -1,47 +1,48 @@
 import React, { useState } from 'react';
 
 const LINKS = [
-  { href: '#sobre', label: 'Sobre' },
-  { href: '#volume', label: 'Volume' },
-  { href: '#linhas', label: 'Linhas' },
-  { href: '#aplicacoes', label: 'Aplicações' },
+  { href: '#topo', label: 'Início' },
+  { href: '#historia-leito', label: 'Como funciona' },
+  { href: '#historia-poros', label: 'Poros e adsorção' },
+  { href: '#historia-saida', label: 'Água tratada' },
 ];
 
 export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <header className="qm-topbar">
-      <a href="#topo" className="qm-brand">
-        Quimitrat
-      </a>
+    <div className="qm-nav-wrap">
+      <header className="qm-nav-float">
+        <a href="#topo" className="qm-brand">
+          Quimitrat
+        </a>
 
-      <nav className="qm-nav-desktop" aria-label="Navegação principal">
-        {LINKS.map((item) => (
-          <a key={item.href} href={item.href} className="qm-nav-link">
-            {item.label}
+        <nav className="qm-nav-desktop" aria-label="Navegação principal">
+          {LINKS.map((item) => (
+            <a key={item.href} href={item.href} className="qm-nav-link">
+              {item.label}
+            </a>
+          ))}
+          <a href="#orcamento" className="qm-pill-cta">
+            Pedir orçamento
           </a>
-        ))}
-        <a href="#orcamento" className="qm-btn-action">
-          Pedir orçamento
-        </a>
-      </nav>
+        </nav>
 
-      {/* Mobile keeps direct access to navigation drawer and quote CTA */}
-      <div className="qm-nav-mobile-controls">
-        <a href="#orcamento" className="qm-btn-action">
-          Orçamento
-        </a>
-        <button
-          type="button"
-          className="qm-btn-menu-mobile"
-          aria-expanded={menuOpen}
-          aria-controls="qm-mobile-menu"
-          onClick={() => setMenuOpen((prev) => !prev)}
-        >
-          {menuOpen ? 'Fechar' : 'Menu'}
-        </button>
-      </div>
+        <div className="qm-nav-mobile-controls">
+          <a href="#orcamento" className="qm-pill-cta">
+            Orçamento
+          </a>
+          <button
+            type="button"
+            className="qm-mobile-menu-btn"
+            aria-expanded={menuOpen}
+            aria-controls="qm-mobile-menu"
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
+            {menuOpen ? 'Fechar' : 'Menu'}
+          </button>
+        </div>
+      </header>
 
       {menuOpen && (
         <nav id="qm-mobile-menu" className="qm-mobile-drawer" aria-label="Menu móvel">
@@ -59,6 +60,6 @@ export default function Navbar() {
           </a>
         </nav>
       )}
-    </header>
+    </div>
   );
 }
