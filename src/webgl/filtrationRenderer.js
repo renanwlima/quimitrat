@@ -25,6 +25,7 @@ uniform float uTime;
 uniform float uAspect;
 uniform vec2 uCamCenter;
 uniform float uCamZoom;
+uniform float uWaterReveal;
 
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -59,6 +60,7 @@ void main() {
   vec2 flow = vec2((field.r - 0.25) / 0.38, (field.g - 0.5) / 0.38);
   float sdf = (field.b - 0.35) / 8.0;
   float contourClarity = field.a; // Follows the organic advancing/retreating contour of the mound
+  float effClarity = contourClarity * uWaterReveal;
 
   vec2 p = vec2(uv.x * uAspect, uv.y);
   vec2 adv = p - flow * uTime * 0.18;
@@ -71,7 +73,7 @@ void main() {
   vec3 amberWarm  = vec3(0.784, 0.588, 0.290); // #C8964A
   vec3 amberSilt  = vec3(0.73, 0.54, 0.27);
   vec3 turbidCol  = mix(amberWarm * 1.08, amberLight, ripples * 0.85 + 0.12);
-  turbidCol = mix(turbidCol, amberSilt, smoothstep(0.56, 0.92, waveB) * 0.26 * (1.0 - contourClarity));
+  turbidCol = mix(turbidCol, amberSilt, smoothstep(0.56, 0.92, waveB) * 0.26 * (1.0 - effClarity));
 
   // Treated water outlet gradient: #CDEBF3 near the bed -> #7EC4DC at the right border
   vec3 outletNear = vec3(0.804, 0.922, 0.953); // #CDEBF3
@@ -84,17 +86,17 @@ void main() {
   float causticA = fbm(p * vec2(2.2, 3.4) + vec2(-uTime * 0.042, uTime * 0.024));
   float causticB = fbm(p * vec2(3.6, 4.9) + vec2(uTime * 0.028, -uTime * 0.032));
   float softCaustic = smoothstep(0.42, 0.82, causticA * 0.55 + causticB * 0.45);
-  clearCol += vec3(0.038, 0.052, 0.060) * softCaustic * smoothstep(0.55, 0.98, contourClarity);
+  clearCol += vec3(0.038, 0.052, 0.060) * softCaustic * smoothstep(0.55, 0.98, effClarity);
 
   // Blend through a neutral mist bridge to avoid greenish hue when mixing amber and blue
   vec3 neutralBridge = vec3(0.880, 0.896, 0.908);
-  float tIn  = smoothstep(0.0, 0.56, contourClarity);
-  float tOut = smoothstep(0.44, 1.0, contourClarity);
+  float tIn  = smoothstep(0.0, 0.56, effClarity);
+  float tOut = smoothstep(0.44, 1.0, effClarity);
   vec3 waterCol = mix(turbidCol, neutralBridge, tIn);
   waterCol = mix(waterCol, clearCol, tOut);
 
   // Clean subtle crevice darkening only deep inside tight channels (reduced gray blur)
-  float insideMound = smoothstep(0.08, 0.22, contourClarity) * (1.0 - smoothstep(0.82, 0.96, contourClarity));
+  float insideMound = smoothstep(0.08, 0.22, effClarity) * (1.0 - smoothstep(0.82, 0.96, effClarity));
   float gapAO = smoothstep(0.012, -0.002, sdf) * insideMound;
   waterCol *= 1.0 - gapAO * 0.26;
 
@@ -107,20 +109,24 @@ attribute vec2 aPos;
 attribute float aEdge;
 uniform vec2 uCamCenter;
 uniform float uCamZoom;
+uniform float uBedSettle;
 varying float vEdge;
 void main() {
   vEdge = aEdge;
-  vec2 screenPos = (aPos - uCamCenter) * uCamZoom + 0.5;
+  float invSettle = 1.0 - clamp(uBedSettle, 0.0, 1.0);
+  vec2 pos = aPos - vec2(0.0, 0.14 * pow(invSettle, 3.0));
+  vec2 screenPos = (pos - uCamCenter) * uCamZoom + 0.5;
   vec2 clip = vec2(screenPos.x * 2.0 - 1.0, 1.0 - screenPos.y * 2.0);
   gl_Position = vec4(clip, 0.0, 1.0);
 }
 `;
 
 const SHADOW_FRAG = `
-precision mediump float;
+precision highp float;
 varying float vEdge;
+uniform float uBedSettle;
 void main() {
-  float alpha = smoothstep(1.0, 0.44, vEdge) * 0.52;
+  float alpha = smoothstep(1.0, 0.44, vEdge) * 0.52 * smoothstep(0.25, 1.0, uBedSettle);
   gl_FragColor = vec4(0.055, 0.065, 0.075, alpha);
 }
 `;
@@ -133,18 +139,26 @@ attribute float aSeed;
 attribute float aDepth;
 uniform vec2 uCamCenter;
 uniform float uCamZoom;
+uniform float uBedSettle;
 varying vec2 vUv;
 varying vec2 vLocal;
 varying float vEdge;
 varying float vSeed;
 varying float vDepth;
+varying float vSettle;
 void main() {
-  vUv = aPos;
+  float delay = fract(aSeed * 7.3) * 0.34;
+  float gp = clamp((uBedSettle - delay) / (1.0 - delay), 0.0, 1.0);
+  float ease = 1.0 - pow(1.0 - gp, 3.0);
+  vec2 pos = aPos + vec2((fract(aSeed * 13.7) - 0.5) * 0.07 * (1.0 - ease), -0.22 * (1.0 - ease));
+
+  vUv = pos;
   vLocal = aLocal;
   vEdge = aEdge;
   vSeed = aSeed;
   vDepth = aDepth;
-  vec2 screenPos = (aPos - uCamCenter) * uCamZoom + 0.5;
+  vSettle = ease;
+  vec2 screenPos = (pos - uCamCenter) * uCamZoom + 0.5;
   vec2 clip = vec2(screenPos.x * 2.0 - 1.0, 1.0 - screenPos.y * 2.0);
   gl_Position = vec4(clip, 0.0, 1.0);
 }
@@ -157,6 +171,7 @@ varying vec2 vLocal;
 varying float vEdge;
 varying float vSeed;
 varying float vDepth;
+varying float vSettle;
 uniform float uAspect;
 uniform float uCamZoom;
 
@@ -276,7 +291,7 @@ void main() {
   float farMask = 1.0 - smoothstep(0.08, 0.22, vDepth);
   vec3 waterFog = mix(vec3(0.68, 0.58, 0.42), vec3(0.74, 0.88, 0.93), smoothstep(0.28, 0.72, vUv.x));
   col = mix(col, mix(col * 1.18, waterFog, 0.42), farMask);
-  float alpha = mix(1.0, smoothstep(1.0, 0.74, r) * 0.78, farMask);
+  float alpha = mix(1.0, smoothstep(1.0, 0.74, r) * 0.78, farMask) * smoothstep(0.0, 0.45, vSettle);
 
   gl_FragColor = vec4(col, alpha);
 }
@@ -427,6 +442,7 @@ export class FiltrationRenderer {
       uAspect: gl.getUniformLocation(this.waterProg, 'uAspect'),
       uCamCenter: gl.getUniformLocation(this.waterProg, 'uCamCenter'),
       uCamZoom: gl.getUniformLocation(this.waterProg, 'uCamZoom'),
+      uWaterReveal: gl.getUniformLocation(this.waterProg, 'uWaterReveal'),
     };
 
     this.flowTex = gl.createTexture();
@@ -442,6 +458,7 @@ export class FiltrationRenderer {
       aEdge: gl.getAttribLocation(this.shadowProg, 'aEdge'),
       uCamCenter: gl.getUniformLocation(this.shadowProg, 'uCamCenter'),
       uCamZoom: gl.getUniformLocation(this.shadowProg, 'uCamZoom'),
+      uBedSettle: gl.getUniformLocation(this.shadowProg, 'uBedSettle'),
     };
 
     this.grainProg = createProgram(gl, GRAIN_VERT, GRAIN_FRAG);
@@ -454,6 +471,7 @@ export class FiltrationRenderer {
       uAspect: gl.getUniformLocation(this.grainProg, 'uAspect'),
       uCamCenter: gl.getUniformLocation(this.grainProg, 'uCamCenter'),
       uCamZoom: gl.getUniformLocation(this.grainProg, 'uCamZoom'),
+      uBedSettle: gl.getUniformLocation(this.grainProg, 'uBedSettle'),
     };
 
     this.layerBuffers = [];
@@ -536,20 +554,22 @@ export class FiltrationRenderer {
     return true;
   }
 
-  render(timeSec, cam = { x: 0.5, y: 0.5, zoom: 1.0 }) {
+  render(timeSec, cam = { x: 0.5, y: 0.5, zoom: 1.0 }, intro = { bedSettle: 1, waterReveal: 1 }) {
     if (this.mode === 'webgl') {
-      this.renderWebGL(timeSec, cam);
+      this.renderWebGL(timeSec, cam, intro);
     } else {
-      this.renderCanvas2D(cam);
+      this.renderCanvas2D(cam, intro);
     }
   }
 
-  renderWebGL(timeSec, cam) {
+  renderWebGL(timeSec, cam, intro = { bedSettle: 1, waterReveal: 1 }) {
     if (!this.syncViewport()) return;
     const gl = this.gl;
     const camX = cam.x ?? 0.5;
     const camY = cam.y ?? 0.5;
     const camZ = cam.zoom ?? 1.0;
+    const bedSettle = intro?.bedSettle ?? 1.0;
+    const waterReveal = intro?.waterReveal ?? 1.0;
 
     // #F4F7F8 ice white clear background
     gl.clearColor(0.957, 0.969, 0.973, 1.0);
@@ -568,6 +588,7 @@ export class FiltrationRenderer {
     gl.uniform1f(this.waterLocs.uAspect, this.bed.aspect);
     gl.uniform2f(this.waterLocs.uCamCenter, camX, camY);
     gl.uniform1f(this.waterLocs.uCamZoom, camZ);
+    gl.uniform1f(this.waterLocs.uWaterReveal, waterReveal);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.disableVertexAttribArray(this.waterLocs.aPos);
 
@@ -585,6 +606,7 @@ export class FiltrationRenderer {
         gl.vertexAttribPointer(this.shadowLocs.aEdge, 1, gl.FLOAT, false, 3 * FSIZE, 2 * FSIZE);
         gl.uniform2f(this.shadowLocs.uCamCenter, camX, camY);
         gl.uniform1f(this.shadowLocs.uCamZoom, camZ);
+        gl.uniform1f(this.shadowLocs.uBedSettle, bedSettle);
         gl.drawArrays(gl.TRIANGLES, 0, lb.shadowCount);
         gl.disableVertexAttribArray(this.shadowLocs.aPos);
         gl.disableVertexAttribArray(this.shadowLocs.aEdge);
@@ -607,6 +629,7 @@ export class FiltrationRenderer {
         gl.uniform1f(this.grainLocs.uAspect, this.bed.aspect);
         gl.uniform2f(this.grainLocs.uCamCenter, camX, camY);
         gl.uniform1f(this.grainLocs.uCamZoom, camZ);
+        gl.uniform1f(this.grainLocs.uBedSettle, bedSettle);
         gl.drawArrays(gl.TRIANGLES, 0, lb.grainCount);
 
         gl.disableVertexAttribArray(this.grainLocs.aPos);
@@ -618,6 +641,8 @@ export class FiltrationRenderer {
     }
 
     // Pass 3: Stateful Brown Impurity Particles
+    const tImp = Math.max(0, Math.min(1, (bedSettle - 0.15) / 0.6));
+    const impGate = tImp * tImp * (3 - 2 * tImp);
     const imp = this.impurities;
     const data = this.impVertexData;
     const corners = [
@@ -631,7 +656,7 @@ export class FiltrationRenderer {
 
     let ptr = 0;
     for (let i = 0; i < imp.count; i++) {
-      const alpha = imp.opacity[i];
+      const alpha = imp.opacity[i] * impGate;
       if (alpha <= 0.01) continue;
 
       const cx = imp.x[i];
@@ -688,7 +713,7 @@ export class FiltrationRenderer {
     }
   }
 
-  renderCanvas2D(cam) {
+  renderCanvas2D(cam, intro = { bedSettle: 1, waterReveal: 1 }) {
     const ctx = this.ctx2d;
     const w = this.canvas.width;
     const h = this.canvas.height;
@@ -697,39 +722,54 @@ export class FiltrationRenderer {
     const camX = cam.x ?? 0.5;
     const camY = cam.y ?? 0.5;
     const camZ = cam.zoom ?? 1.0;
+    const bedSettle = intro?.bedSettle ?? 1.0;
+    const waterReveal = intro?.waterReveal ?? 1.0;
 
     ctx.save();
-    const grad = ctx.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0.0, '#D9AF6B');
-    grad.addColorStop(0.28, '#C8964A');
-    grad.addColorStop(0.52, '#E1E5E8');
-    grad.addColorStop(0.68, '#CDEBF3');
-    grad.addColorStop(1.0, '#7EC4DC');
-    ctx.fillStyle = grad;
+    ctx.fillStyle = '#D0A256';
     ctx.fillRect(0, 0, w, h);
+    if (waterReveal > 0.01) {
+      ctx.globalAlpha = waterReveal;
+      const grad = ctx.createLinearGradient(0, 0, w, 0);
+      grad.addColorStop(0.0, '#D9AF6B');
+      grad.addColorStop(0.28, '#C8964A');
+      grad.addColorStop(0.52, '#E1E5E8');
+      grad.addColorStop(0.68, '#CDEBF3');
+      grad.addColorStop(1.0, '#7EC4DC');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalAlpha = 1;
+    }
 
     ctx.translate(w * 0.5, h * 0.5);
     ctx.scale(camZ, camZ);
     ctx.translate(-camX * w, -camY * h);
 
-    for (let li = 0; li < this.bed.layers.length; li++) {
-      const layer = this.bed.layers[li];
-      const tone = li === 0 ? 'rgba(60, 70, 74, 0.55)' : li === 1 ? '#14181B' : li === 2 ? '#1D2226' : '#262C31';
-      for (const g of layer.grains) {
-        ctx.beginPath();
-        g.outer.forEach(([px, py], idx) => {
-          if (idx === 0) ctx.moveTo(px * w, py * h);
-          else ctx.lineTo(px * w, py * h);
-        });
-        ctx.closePath();
-        ctx.fillStyle = tone;
-        ctx.fill();
+    if (bedSettle > 0.02) {
+      const yOffset = -0.18 * (1 - bedSettle) * h;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, bedSettle * 1.4);
+      ctx.translate(0, yOffset);
+      for (let li = 0; li < this.bed.layers.length; li++) {
+        const layer = this.bed.layers[li];
+        const tone = li === 0 ? 'rgba(60, 70, 74, 0.55)' : li === 1 ? '#14181B' : li === 2 ? '#1D2226' : '#262C31';
+        for (const g of layer.grains) {
+          ctx.beginPath();
+          g.outer.forEach(([px, py], idx) => {
+            if (idx === 0) ctx.moveTo(px * w, py * h);
+            else ctx.lineTo(px * w, py * h);
+          });
+          ctx.closePath();
+          ctx.fillStyle = tone;
+          ctx.fill();
+        }
       }
+      ctx.restore();
     }
 
     const imp = this.impurities;
     for (let i = 0; i < imp.count; i++) {
-      const a = imp.opacity[i];
+      const a = imp.opacity[i] * Math.min(1, bedSettle * 1.2);
       if (a <= 0.01) continue;
       ctx.beginPath();
       ctx.arc(imp.x[i] * w, imp.y[i] * h, imp.size[i] * h * 0.7, 0, Math.PI * 2);

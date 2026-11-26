@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import FiltrationCanvas from './FiltrationCanvas';
+import { CONTENT } from '../content';
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
@@ -14,10 +15,11 @@ function smoothstep(t) {
   return c * c * (3 - 2 * c);
 }
 
-export default function ScrollStory() {
+export default function ScrollStory({ introRef, uiRevealed = true }) {
   const trackRef = useRef(null);
   const cameraRef = useRef({ x: 0.5, y: 0.5, zoom: 1.0 });
   const heroGrainRef = useRef({ x: 0.34, y: 0.5 });
+  const { hero } = CONTENT;
 
   const [progress, setProgress] = useState(0);
   const [reducedMotion, setReducedMotion] = useState(() =>
@@ -90,12 +92,11 @@ export default function ScrollStory() {
     };
   }, []);
 
-  const scrollToStage = (targetProgress) => {
-    const el = trackRef.current;
-    if (!el) return;
-    const scrollable = Math.max(1, el.offsetHeight - window.innerHeight);
-    const targetY = el.offsetTop + targetProgress * scrollable;
-    window.scrollTo({ top: targetY, behavior: reducedMotion ? 'auto' : 'smooth' });
+  const scrollToQuote = () => {
+    const target = document.getElementById('orcamento');
+    if (target) {
+      target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
+    }
   };
 
   // Determine active stage for clean single-sentence captions
@@ -107,51 +108,61 @@ export default function ScrollStory() {
   else if (progress >= 0.16) activeStageIdx = 1;
 
   const isHeroVisible = activeStageIdx === 0;
+  const heroShown = isHeroVisible && uiRevealed;
 
   return (
     <div ref={trackRef} className="qm-story-track" id="topo">
-      {/* Anchor markers along natural scroll height for nav & hash links */}
+      {/* Anchor markers along natural scroll height */}
       <span id="historia-entrada" style={{ position: 'absolute', top: '22%' }} aria-hidden="true" />
       <span id="historia-leito" style={{ position: 'absolute', top: '42%' }} aria-hidden="true" />
       <span id="historia-poros" style={{ position: 'absolute', top: '62%' }} aria-hidden="true" />
       <span id="historia-saida" style={{ position: 'absolute', top: '80%' }} aria-hidden="true" />
-      <span id="orcamento" style={{ position: 'absolute', bottom: '12%' }} aria-hidden="true" />
 
       <div className="qm-sticky-stage">
-        <FiltrationCanvas cameraRef={cameraRef} onBedReady={handleBedReady} />
+        <FiltrationCanvas
+          cameraRef={cameraRef}
+          introRef={introRef}
+          onBedReady={handleBedReady}
+        />
 
         <div className="qm-overlay-layer">
-          {/* Soft radial mist ensuring crisp dark-on-light contrast over the top hero */}
-          <div className="qm-hero-scrim" style={{ opacity: isHeroVisible ? 1 : 0 }} />
+          {/* Wide, edge-anchored imperceptible gradient for crisp dark-on-light contrast */}
+          <div className="qm-hero-scrim" style={{ opacity: heroShown ? 1 : 0 }} />
+
+          {/* Wide bottom atmospheric gradient for scroll captions (never blotches) */}
+          <div
+            className={`qm-caption-scrim ${
+              activeStageIdx === 2 || activeStageIdx === 3 ? 'qm-caption-scrim--bed' : ''
+            }`}
+            style={{ opacity: !reducedMotion && activeStageIdx >= 1 ? 1 : 0 }}
+          />
 
           {/* Stage 0: Opening Hero */}
           <div
             className="qm-hero-float"
             style={{
-              opacity: isHeroVisible ? 1 : 0,
-              transform: isHeroVisible ? 'translateY(0)' : 'translateY(-14px)',
-              pointerEvents: isHeroVisible ? 'auto' : 'none',
+              opacity: heroShown ? 1 : 0,
+              transform: heroShown ? 'translateY(0)' : 'translateY(10px)',
+              pointerEvents: heroShown ? 'auto' : 'none',
             }}
           >
-            <h1 className="qm-hero-title">Carvão ativado sem pedir carreta.</h1>
-            <p className="qm-hero-lead">
-              Compra e revenda em volumes menores para operações que grandes fornecedores não atendem.
-            </p>
+            <h1 className="qm-hero-title">{hero.title}</h1>
+            <p className="qm-hero-lead">{hero.lead}</p>
             <div className="qm-hero-cta-wrap">
               <button
                 type="button"
                 className="qm-pill-cta"
-                onClick={() => scrollToStage(0.98)}
+                onClick={scrollToQuote}
               >
-                Pedir orçamento
+                {hero.cta}
               </button>
             </div>
           </div>
 
           {/* Unboxed minimal edge labels visible in opening overview */}
-          <div className="qm-flow-labels" style={{ opacity: isHeroVisible ? 1 : 0 }}>
-            <span className="qm-flow-word">Entra com impurezas</span>
-            <span className="qm-flow-word">Sai tratada</span>
+          <div className="qm-flow-labels" style={{ opacity: heroShown ? 1 : 0 }}>
+            <span className="qm-flow-word">{hero.flowLabels.left}</span>
+            <span className="qm-flow-word">{hero.flowLabels.right}</span>
           </div>
 
           {/* Stage 1: Turbid entry */}
@@ -163,37 +174,31 @@ export default function ScrollStory() {
               pointerEvents: activeStageIdx === 1 ? 'auto' : 'none',
             }}
           >
-            <p className="qm-story-sentence">
-              A água chega turva com impurezas em suspensão.
-            </p>
+            <p className="qm-story-sentence">{hero.stages[0]}</p>
           </div>
 
           {/* Stage 2: Traversing the bed */}
           <div
-            className="qm-story-caption-wrap qm-story-caption-wrap--veil-strong"
+            className="qm-story-caption-wrap"
             style={{
               opacity: !reducedMotion && activeStageIdx === 2 ? 1 : 0,
               transform: activeStageIdx === 2 ? 'translateY(0)' : 'translateY(10px)',
               pointerEvents: activeStageIdx === 2 ? 'auto' : 'none',
             }}
           >
-            <p className="qm-story-sentence">
-              Ao atravessar o leito, o fluxo contorna cada grão.
-            </p>
+            <p className="qm-story-sentence">{hero.stages[1]}</p>
           </div>
 
           {/* Stage 3: Grain zoom — Pores & Adsorption */}
           <div
-            className="qm-story-caption-wrap qm-story-caption-wrap--veil-strong"
+            className="qm-story-caption-wrap"
             style={{
               opacity: !reducedMotion && activeStageIdx === 3 ? 1 : 0,
               transform: activeStageIdx === 3 ? 'translateY(0)' : 'translateY(10px)',
               pointerEvents: activeStageIdx === 3 ? 'auto' : 'none',
             }}
           >
-            <p className="qm-story-sentence">
-              As impurezas aderem nos poros da superfície do carvão.
-            </p>
+            <p className="qm-story-sentence">{hero.stages[2]}</p>
           </div>
 
           {/* Stage 4: Clean exit */}
@@ -205,9 +210,7 @@ export default function ScrollStory() {
               pointerEvents: activeStageIdx === 4 ? 'auto' : 'none',
             }}
           >
-            <p className="qm-story-sentence">
-              Do outro lado, a água sai limpa.
-            </p>
+            <p className="qm-story-sentence">{hero.stages[3]}</p>
           </div>
 
           {/* Stage 5: Handoff to quote */}
@@ -220,14 +223,14 @@ export default function ScrollStory() {
             }}
           >
             <p className="qm-story-sentence" style={{ marginBottom: '18px' }}>
-              Pronto para cotar o volume da sua operação?
+              {hero.stages[4]}
             </p>
             <button
               type="button"
               className="qm-pill-cta"
-              onClick={() => scrollToStage(0.0)}
+              onClick={scrollToQuote}
             >
-              Pedir orçamento
+              {hero.cta}
             </button>
           </div>
         </div>
@@ -236,22 +239,15 @@ export default function ScrollStory() {
       {/* Clean static sequence shown only when prefers-reduced-motion is active */}
       {reducedMotion && (
         <section className="qm-reduced-story" aria-label="Etapas da filtração">
+          {hero.stages.slice(0, 4).map((text) => (
+            <div key={text} className="qm-reduced-step">
+              <p>{text}</p>
+            </div>
+          ))}
           <div className="qm-reduced-step">
-            <p>A água chega turva com impurezas em suspensão.</p>
-          </div>
-          <div className="qm-reduced-step">
-            <p>Ao atravessar o leito, o fluxo contorna cada grão.</p>
-          </div>
-          <div className="qm-reduced-step">
-            <p>As impurezas aderem nos poros da superfície do carvão.</p>
-          </div>
-          <div className="qm-reduced-step">
-            <p>Do outro lado, a água sai limpa.</p>
-          </div>
-          <div className="qm-reduced-step">
-            <p style={{ marginBottom: '16px' }}>Pronto para cotar o volume da sua operação?</p>
-            <a href="#topo" className="qm-pill-cta">
-              Pedir orçamento
+            <p style={{ marginBottom: '16px' }}>{hero.stages[4]}</p>
+            <a href="#orcamento" className="qm-pill-cta">
+              {hero.cta}
             </a>
           </div>
         </section>

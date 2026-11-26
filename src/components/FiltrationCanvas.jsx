@@ -3,7 +3,7 @@ import { buildGrainBed } from '../webgl/grainBed';
 import { ImpuritySystem } from '../webgl/impuritySystem';
 import { FiltrationRenderer } from '../webgl/filtrationRenderer';
 
-export default function FiltrationCanvas({ cameraRef, onBedReady }) {
+export default function FiltrationCanvas({ cameraRef, introRef, onBedReady }) {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
 
@@ -55,10 +55,18 @@ export default function FiltrationCanvas({ cameraRef, onBedReady }) {
     const currentCam = { x: 0.5, y: 0.5, zoom: 1.0 };
 
     const getTargetCam = () => cameraRef?.current || { x: 0.5, y: 0.5, zoom: 1.0 };
+    const getIntroState = () =>
+      reducedMotion
+        ? { bedSettle: 1, waterReveal: 1 }
+        : introRef?.current || { bedSettle: 1, waterReveal: 1 };
 
     const drawSingleFrame = () => {
       const target = getTargetCam();
-      renderer.render(elapsedSim, reducedMotion ? { x: 0.5, y: 0.5, zoom: 1.0 } : target);
+      renderer.render(
+        elapsedSim,
+        reducedMotion ? { x: 0.5, y: 0.5, zoom: 1.0 } : target,
+        getIntroState()
+      );
     };
 
     const tick = (now) => {
@@ -78,7 +86,7 @@ export default function FiltrationCanvas({ cameraRef, onBedReady }) {
       currentCam.zoom += (target.zoom - currentCam.zoom) * camSmooth;
 
       impurities.step(dt);
-      renderer.render(elapsedSim, currentCam);
+      renderer.render(elapsedSim, currentCam, getIntroState());
 
       rafId = window.requestAnimationFrame(tick);
     };

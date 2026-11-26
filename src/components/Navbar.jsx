@@ -1,36 +1,31 @@
 import React, { useState } from 'react';
+import { CONTENT } from '../content';
 
-const LINKS = [
-  { href: '#topo', label: 'Início' },
-  { href: '#historia-leito', label: 'Como funciona' },
-  { href: '#historia-poros', label: 'Poros e adsorção' },
-  { href: '#historia-saida', label: 'Água tratada' },
-];
-
-export default function Navbar() {
+export default function Navbar({ visible = true }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const { brand, nav } = CONTENT;
 
   return (
-    <div className="qm-nav-wrap">
+    <div className={`qm-nav-wrap ${visible ? '' : 'qm-nav-wrap--hidden'}`}>
       <header className="qm-nav-float">
         <a href="#topo" className="qm-brand">
-          Quimitrat
+          {brand}
         </a>
 
         <nav className="qm-nav-desktop" aria-label="Navegação principal">
-          {LINKS.map((item) => (
+          {nav.links.map((item) => (
             <a key={item.href} href={item.href} className="qm-nav-link">
               {item.label}
             </a>
           ))}
           <a href="#orcamento" className="qm-pill-cta">
-            Pedir orçamento
+            {nav.ctaLabel}
           </a>
         </nav>
 
         <div className="qm-nav-mobile-controls">
           <a href="#orcamento" className="qm-pill-cta">
-            Orçamento
+            {nav.mobileCtaLabel}
           </a>
           <button
             type="button"
@@ -39,14 +34,14 @@ export default function Navbar() {
             aria-controls="qm-mobile-menu"
             onClick={() => setMenuOpen((prev) => !prev)}
           >
-            {menuOpen ? 'Fechar' : 'Menu'}
+            {menuOpen ? nav.menuCloseLabel : nav.menuOpenLabel}
           </button>
         </div>
       </header>
 
       {menuOpen && (
         <nav id="qm-mobile-menu" className="qm-mobile-drawer" aria-label="Menu móvel">
-          {LINKS.map((item) => (
+          {nav.links.map((item) => (
             <a
               key={item.href}
               href={item.href}
@@ -56,7 +51,7 @@ export default function Navbar() {
             </a>
           ))}
           <a href="#orcamento" onClick={() => setMenuOpen(false)}>
-            Pedir orçamento
+            {nav.ctaLabel}
           </a>
         </nav>
       )}

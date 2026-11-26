@@ -1,0 +1,39 @@
+import React from 'react';
+import { CONTENT } from '../content';
+
+export default function Footer() {
+  const { brand, nav, footer } = CONTENT;
+
+  return (
+    <footer className="qm-footer">
+      <div className="qm-container">
+        <div className="qm-footer-top">
+          <div className="qm-footer-contacts">
+            {footer.contacts.map((c) => (
+              <div key={c.label} className="qm-footer-contact-item">
+                <span className="qm-footer-contact-label">{c.label}</span>
+                <span className="qm-footer-contact-value">{c.value}</span>
+              </div>
+            ))}
+          </div>
+
+          <nav className="qm-footer-nav" aria-label="Links do rodapé">
+            {nav.links.map((link) => (
+              <a key={link.href} href={link.href} className="qm-footer-link">
+                {link.label}
+              </a>
+            ))}
+            <a href="#orcamento" className="qm-footer-link">
+              {nav.ctaLabel}
+            </a>
+          </nav>
+        </div>
+
+        <div className="qm-footer-bottom">
+          <p className="qm-footer-wordmark">{brand}</p>
+          <p className="qm-draft-notice">{footer.draftNotice}</p>
+        </div>
+      </div>
+    </footer>
+  );
+}

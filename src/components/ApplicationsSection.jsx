@@ -1,0 +1,26 @@
+import React from 'react';
+import { CONTENT } from '../content';
+
+export default function ApplicationsSection() {
+  const { applications } = CONTENT;
+
+  return (
+    <section id="aplicacoes" className="qm-section qm-section--applications">
+      <div className="qm-container">
+        <div className="qm-apps-head">
+          <h2 className="qm-section-title qm-section-title--light">{applications.title}</h2>
+          <p className="qm-section-sub qm-section-sub--light">{applications.subtitle}</p>
+        </div>
+
+        <ul className="qm-apps-rows">
+          {applications.items.map((app) => (
+            <li key={app.id} className="qm-app-row">
+              <h3 className="qm-app-name">{app.name}</h3>
+              <p className="qm-app-desc">{app.description}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
