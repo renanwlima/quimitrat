@@ -24,6 +24,7 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
   const lastCurtainDarkRef = useRef(false);
   const { hero } = CONTENT;
 
+  const [rawProgress, setRawProgress] = useState(0);
   const [progress, setProgress] = useState(0);
   const [reducedMotion, setReducedMotion] = useState(() =>
     typeof window !== 'undefined'
@@ -83,17 +84,18 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
       const scrollable = Math.max(1, el.offsetHeight - window.innerHeight);
       const rawP = clamp01(-rect.top / scrollable);
 
-      // 0..0.84 preserves the full 5-stage scroll story; 0.84..1.0 drops charcoal grains into #sobre
-      const storyP = clamp01(rawP / 0.84);
-      const curtainP = clamp01((rawP - 0.84) / 0.16);
+      // 0..0.80 preserves the 5-stage scroll story; 0.80..1.0 (~96svh <= 1 viewport) drops grains into #sobre
+      const storyP = clamp01(rawP / 0.8);
+      const curtainP = clamp01((rawP - 0.8) / 0.2);
       curtainProgressRef.current = curtainP;
 
-      const curtainDark = curtainP > 0.72;
+      const curtainDark = curtainP > 0.55;
       if (curtainDark !== lastCurtainDarkRef.current) {
         lastCurtainDarkRef.current = curtainDark;
         if (onCurtainDarkChange) onCurtainDarkChange(curtainDark);
       }
 
+      setRawProgress(rawP);
       setProgress(storyP);
       computeCameraFromProgress(storyP);
     };
@@ -124,14 +126,17 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
 
   const isHeroVisible = activeStageIdx === 0;
   const heroShown = isHeroVisible && uiRevealed;
+  // Fade Stage 5 out smoothly BEFORE the transition grains pass over it (reversible on scroll-up)
+  const stage5Opacity =
+    !reducedMotion && activeStageIdx === 5 ? clamp01(1 - (rawProgress - 0.76) / 0.05) : 0;
 
   return (
     <div ref={trackRef} className="qm-story-track" id="topo" data-nav-theme="light">
       {/* Anchor markers along natural scroll height */}
-      <span id="historia-entrada" style={{ position: 'absolute', top: '18%' }} aria-hidden="true" />
-      <span id="historia-leito" style={{ position: 'absolute', top: '35%' }} aria-hidden="true" />
-      <span id="historia-poros" style={{ position: 'absolute', top: '52%' }} aria-hidden="true" />
-      <span id="historia-saida" style={{ position: 'absolute', top: '69%' }} aria-hidden="true" />
+      <span id="historia-entrada" style={{ position: 'absolute', top: '17%' }} aria-hidden="true" />
+      <span id="historia-leito" style={{ position: 'absolute', top: '34%' }} aria-hidden="true" />
+      <span id="historia-poros" style={{ position: 'absolute', top: '50%' }} aria-hidden="true" />
+      <span id="historia-saida" style={{ position: 'absolute', top: '67%' }} aria-hidden="true" />
 
       <div className="qm-sticky-stage">
         <FiltrationCanvas
@@ -220,13 +225,13 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
             <p className="qm-story-sentence">{hero.stages[3]}</p>
           </div>
 
-          {/* Stage 5: Handoff to quote */}
+          {/* Stage 5: Handoff to quote (fades out cleanly before falling grains arrive) */}
           <div
             className="qm-story-caption-wrap qm-story-caption-wrap--right"
             style={{
-              opacity: !reducedMotion && activeStageIdx === 5 ? 1 : 0,
-              transform: activeStageIdx === 5 ? 'translateY(0)' : 'translateY(10px)',
-              pointerEvents: activeStageIdx === 5 ? 'auto' : 'none',
+              opacity: stage5Opacity,
+              transform: stage5Opacity > 0.05 ? 'translateY(0)' : 'translateY(-10px)',
+              pointerEvents: stage5Opacity > 0.25 ? 'auto' : 'none',
             }}
           >
             <p className="qm-story-sentence" style={{ marginBottom: '18px' }}>

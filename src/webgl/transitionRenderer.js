@@ -1,44 +1,40 @@
 /**
- * Quimitrat — High-Detail WebGL Charcoal Transition Renderer
- * - Uses the exact matte charcoal material, micropore relief, directional key/fill lighting,
- *   and inter-layer contact occlusion shadows as the hero bed
- * - 3 overlapping layers of 14..18 vertex subdivided fractured chunks (no smooth hill silhouette)
- * - Gradually darkens the interlocked bed into #14181B so it meets #sobre seamlessly
+ * Quimitrat — Object-Local High-Detail WebGL Charcoal Transition Renderer
+ * - Texture coordinates, fracture ridges, and normal-mapped micropores are computed in
+ *   strict OBJECT-LOCAL coordinates (vLocal) so pores move, rotate, and scale locked to each grain
+ * - Multi-harmonic 22..26 vertex rock silhouettes (no spiky stars, no straight flat polygons)
+ * - Defined directional light + rim edge highlight + contact shadows between overlapping grains
+ * - Supports both dynamic scroll transition (frameMode = false) and darkened #sobre border frame
  */
-
-const BACK_VERT = `
-precision highp float;
-attribute vec2 aPos;
-void main() {
-  gl_Position = vec4(aPos, 0.0, 1.0);
-}
-`;
-
-const BACK_FRAG = `
-precision highp float;
-uniform float uProgress;
-void main() {
-  float a = smoothstep(0.76, 0.99, uProgress);
-  if (a <= 0.002) discard;
-  gl_FragColor = vec4(0.078, 0.094, 0.106, a);
-}
-`;
 
 const TRANS_SHADOW_VERT = `
 precision highp float;
-attribute vec2 aPos;
+attribute vec2 aCenter;
+attribute vec2 aOffset;
 attribute float aEdge;
+attribute float aSeed;
+attribute float aDepth;
 attribute float aDelay;
 attribute float aFall;
+uniform float uAspect;
 uniform float uProgress;
 varying float vEdge;
 varying float vLocalP;
+varying float vDepth;
 void main() {
   float gp = clamp((uProgress - aDelay) / max(0.25, 1.0 - aDelay * 0.85), 0.0, 1.0);
   float ease = 1.0 - pow(1.0 - gp, 2.7);
-  vec2 pos = aPos + vec2(0.0, -aFall * (1.0 - ease));
+  float spin = (fract(aSeed * 23.1) - 0.5) * 1.15 * (1.0 - ease);
+  float cS = cos(spin);
+  float sS = sin(spin);
+  vec2 rotOff = vec2(aOffset.x * cS - aOffset.y * sS, aOffset.x * sS + aOffset.y * cS);
+  float driftX = (fract(aSeed * 19.7) - 0.5) * 0.06 * (1.0 - ease);
+  vec2 shShift = vec2(0.011 * aDepth / uAspect, 0.018 * aDepth);
+  vec2 pos = aCenter + vec2(rotOff.x / uAspect, rotOff.y) + vec2(driftX, -aFall * (1.0 - ease)) + shShift;
+
   vEdge = aEdge;
   vLocalP = gp;
+  vDepth = aDepth;
   vec2 clip = vec2(pos.x * 2.0 - 1.0, 1.0 - pos.y * 2.0);
   gl_Position = vec4(clip, 0.0, 1.0);
 }
@@ -48,23 +44,28 @@ const TRANS_SHADOW_FRAG = `
 precision highp float;
 varying float vEdge;
 varying float vLocalP;
+varying float vDepth;
 uniform float uProgress;
+uniform float uFrameMode;
 void main() {
-  float fadeOut = 1.0 - smoothstep(0.84, 0.99, uProgress);
-  float alpha = smoothstep(1.0, 0.42, vEdge) * 0.56 * smoothstep(0.06, 0.42, vLocalP) * fadeOut;
-  gl_FragColor = vec4(0.045, 0.052, 0.060, alpha);
+  if (uFrameMode >= 0.5) discard;
+  float alpha = smoothstep(1.0, 0.36, vEdge) * 0.64 * smoothstep(0.05, 0.38, vLocalP) * (0.5 + 0.5 * vDepth);
+  float settleFade = 1.0 - smoothstep(0.86, 0.99, uProgress) * 0.45;
+  gl_FragColor = vec4(0.032, 0.038, 0.044, alpha * settleFade);
 }
 `;
 
 const TRANS_GRAIN_VERT = `
 precision highp float;
-attribute vec2 aPos;
+attribute vec2 aCenter;
+attribute vec2 aOffset;
 attribute vec2 aLocal;
 attribute float aEdge;
 attribute float aSeed;
 attribute float aDepth;
 attribute float aDelay;
 attribute float aFall;
+uniform float uAspect;
 uniform float uProgress;
 varying vec2 vUv;
 varying vec2 vLocal;
@@ -72,11 +73,16 @@ varying float vEdge;
 varying float vSeed;
 varying float vDepth;
 varying float vLocalP;
+varying float vSpin;
 void main() {
   float gp = clamp((uProgress - aDelay) / max(0.25, 1.0 - aDelay * 0.85), 0.0, 1.0);
   float ease = 1.0 - pow(1.0 - gp, 2.7);
+  float spin = (fract(aSeed * 23.1) - 0.5) * 1.15 * (1.0 - ease);
+  float cS = cos(spin);
+  float sS = sin(spin);
+  vec2 rotOff = vec2(aOffset.x * cS - aOffset.y * sS, aOffset.x * sS + aOffset.y * cS);
   float driftX = (fract(aSeed * 19.7) - 0.5) * 0.06 * (1.0 - ease);
-  vec2 pos = aPos + vec2(driftX, -aFall * (1.0 - ease));
+  vec2 pos = aCenter + vec2(rotOff.x / uAspect, rotOff.y) + vec2(driftX, -aFall * (1.0 - ease));
 
   vUv = pos;
   vLocal = aLocal;
@@ -84,6 +90,7 @@ void main() {
   vSeed = aSeed;
   vDepth = aDepth;
   vLocalP = gp;
+  vSpin = spin;
 
   vec2 clip = vec2(pos.x * 2.0 - 1.0, 1.0 - pos.y * 2.0);
   gl_Position = vec4(clip, 0.0, 1.0);
@@ -98,8 +105,9 @@ varying float vEdge;
 varying float vSeed;
 varying float vDepth;
 varying float vLocalP;
-uniform float uAspect;
+varying float vSpin;
 uniform float uProgress;
+uniform float uFrameMode;
 
 float hash21(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -134,96 +142,117 @@ float finePore(vec2 p, float scale) {
   vec2 f = fract(q);
   float h1 = hash21(cell + 19.3);
   float h2 = hash21(cell + 83.7);
-  if (h1 < 0.38) return 0.0;
+  if (h1 < 0.36) return 0.0;
   vec2 center = vec2(0.22 + h2 * 0.56, 0.22 + fract(h1 * 9.7) * 0.56);
   vec2 dVec = f - center;
   float ang = h1 * 6.28318;
   float c = cos(ang);
   float s = sin(ang);
   vec2 rotD = vec2(dVec.x * c - dVec.y * s, dVec.x * s + dVec.y * c);
-  float d = length(rotD / vec2(0.76 + h2 * 0.44, 1.14 - h2 * 0.34));
-  float rad = 0.14 + fract(h1 * 23.1) * 0.21;
-  return smoothstep(rad, rad * 0.12, d);
+  float d = length(rotD / vec2(0.75 + h2 * 0.46, 1.15 - h2 * 0.35));
+  float rad = 0.14 + fract(h1 * 23.1) * 0.22;
+  return smoothstep(rad, rad * 0.10, d);
 }
 
 float poreField(vec2 p) {
-  float p1 = finePore(p, 38.0);
-  float p2 = finePore(p + vec2(17.1, 9.4), 86.0);
-  float p3 = finePore(p + vec2(5.3, 31.8), 165.0);
-  float p4 = finePore(p + vec2(29.7, 11.1), 290.0);
-  return clamp(p1 * 0.84 + p2 * 0.68 + p3 * 0.52 + p4 * 0.45, 0.0, 1.0);
+  float p1 = finePore(p, 2.2);
+  float p2 = finePore(p + vec2(7.1, 3.4), 4.8);
+  float p3 = finePore(p + vec2(2.3, 11.8), 9.4);
+  float p4 = finePore(p + vec2(13.7, 5.1), 16.5);
+  return clamp(p1 * 0.85 + p2 * 0.70 + p3 * 0.54 + p4 * 0.44, 0.0, 1.0);
 }
 
 float surfaceHeight(vec2 p, float poreVal) {
-  float macroFrac = fbm(p * 24.0);
-  float ridge = 1.0 - abs(vnoise(p * 42.0) * 2.0 - 1.0);
-  float roughGrit = fbm(p * 78.0);
-  float microGrit = vnoise(p * 175.0);
-  float rockH = macroFrac * 0.44 + ridge * 0.24 + roughGrit * 0.22 + microGrit * 0.10;
-  return rockH - poreVal * 0.68;
+  float macroFrac = fbm(p * 1.45);
+  float ridge = 1.0 - abs(vnoise(p * 2.4) * 2.0 - 1.0);
+  float roughGrit = fbm(p * 4.6);
+  float microGrit = vnoise(p * 11.0);
+  float rockH = macroFrac * 0.45 + ridge * 0.25 + roughGrit * 0.20 + microGrit * 0.10;
+  return rockH - poreVal * 0.78;
 }
 
 void main() {
-  if (vLocalP <= 0.004) discard;
+  if (uFrameMode < 0.5 && vLocalP <= 0.004) discard;
 
-  vec2 worldP = vec2(vUv.x * uAspect, vUv.y) + vec2(vSeed * 4.3, vSeed * 6.7);
+  // Strict OBJECT-LOCAL coordinates: moves, rotates, and scales locked to this grain
+  vec2 objP = vLocal * (2.1 + fract(vSeed * 7.3) * 0.7) + vec2(vSeed * 13.7, vSeed * 29.3);
   float r = clamp(vEdge, 0.0, 1.0);
 
   vec2 baseDir = length(vLocal) > 0.001 ? normalize(vLocal) : vec2(0.0, 0.0);
-  float dirWarp = (vnoise(worldP * 22.0) - 0.5) * 0.52;
+  float dirWarp = (vnoise(objP * 1.8) - 0.5) * 0.52;
   vec2 warpedDir = vec2(
     baseDir.x * cos(dirWarp) - baseDir.y * sin(dirWarp),
     baseDir.x * sin(dirWarp) + baseDir.y * cos(dirWarp)
   );
-  vec3 domeN = normalize(vec3(warpedDir.x * r * 0.66, warpedDir.y * r * 0.66, sqrt(max(0.10, 1.0 - r * r * 0.50))));
+  vec3 domeN = normalize(vec3(warpedDir.x * r * 0.70, warpedDir.y * r * 0.70, sqrt(max(0.08, 1.0 - r * r * 0.54))));
 
-  float eps = 0.0015;
-  float poreC = poreField(worldP);
-  float poreX = poreField(worldP + vec2(eps, 0.0));
-  float poreY = poreField(worldP + vec2(0.0, eps));
+  float eps = 0.022;
+  float poreC = poreField(objP);
+  float poreX = poreField(objP + vec2(eps, 0.0));
+  float poreY = poreField(objP + vec2(0.0, eps));
 
-  float hC = surfaceHeight(worldP, poreC);
-  float hX = surfaceHeight(worldP + vec2(eps, 0.0), poreX);
-  float hY = surfaceHeight(worldP + vec2(0.0, eps), poreY);
+  float hC = surfaceHeight(objP, poreC);
+  float hX = surfaceHeight(objP + vec2(eps, 0.0), poreX);
+  float hY = surfaceHeight(objP + vec2(0.0, eps), poreY);
 
-  float microGrit = vnoise(worldP * 185.0);
-  float roughC = fbm(worldP * 78.0);
+  float microGrit = vnoise(objP * 11.5);
+  float roughC = fbm(objP * 4.6);
 
-  vec3 N = normalize(domeN + vec3((hC - hX) * 4.8, (hC - hY) * 4.8, 0.0));
+  vec3 N = normalize(domeN + vec3((hC - hX) * 5.2, (hC - hY) * 5.2, 0.0));
   N = normalize(N + vec3((microGrit - 0.5) * 0.54, (roughC - 0.5) * 0.44, 0.0));
 
-  vec3 keyDir = normalize(vec3(-0.48, -0.58, 0.66));
+  // Rotate normal into screen light space as the grain tumbles so light remains fixed
+  float cS = cos(vSpin);
+  float sS = sin(vSpin);
+  N.xy = vec2(N.x * cS - N.y * sS, N.x * sS + N.y * cS);
+
+  vec3 keyDir = normalize(vec3(-0.56, -0.60, 0.56));
   vec3 fillDir = normalize(vec3(0.55, 0.32, 0.77));
   float diffKey = max(dot(N, keyDir), 0.0);
   float diffFill = max(dot(N, fillDir), 0.0);
 
-  // Exact matte charcoal palette (#14181B core)
-  float toneVar = 0.84 + fract(vSeed * 17.3) * 0.32;
-  vec3 baseDark = vec3(0.055, 0.065, 0.075);
-  vec3 midChar  = vec3(0.115, 0.128, 0.142) * toneVar;
-  vec3 highChar = vec3(0.210, 0.228, 0.246) * toneVar;
+  // Per-grain tone variation & clear directional contrast (lit face vs shadow face)
+  float toneVar = 0.72 + fract(vSeed * 17.3) * 0.52;
+  vec3 baseDark = vec3(0.044, 0.052, 0.060);
+  vec3 midChar  = vec3(0.118, 0.132, 0.146) * toneVar;
+  vec3 highChar = vec3(0.245, 0.265, 0.285) * toneVar;
 
-  vec3 col = baseDark + midChar * (0.28 + diffKey * 0.84) + highChar * pow(diffKey, 1.65) * 0.42;
-  col += vec3(0.036, 0.042, 0.048) * diffFill * 0.36;
+  vec3 col = baseDark + midChar * (0.20 + diffKey * 0.88) + highChar * pow(diffKey, 1.55) * 0.46;
+  col += vec3(0.032, 0.038, 0.044) * diffFill * 0.30;
 
-  // Fractured edge highlight along illuminated top/left facets
-  float edgeRim = smoothstep(0.66, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r)) * diffKey;
-  col += vec3(0.07, 0.08, 0.09) * edgeRim;
+  // Fractured edge highlight along illuminated top-left ridge
+  float edgeRim = smoothstep(0.64, 0.90, r) * (1.0 - smoothstep(0.90, 1.0, r)) * pow(diffKey, 1.15);
+  col += vec3(0.09, 0.10, 0.115) * edgeRim;
 
-  col *= mix(0.74, 1.16, roughC * 0.6 + microGrit * 0.4);
-  col *= (1.0 - poreC * 0.76);
+  col *= mix(0.72, 1.18, roughC * 0.6 + microGrit * 0.4);
+  col *= (1.0 - poreC * 0.78);
 
-  // Depth layering & inter-grain crevice occlusion
-  float depthShade = mix(0.70, 1.0, vDepth);
-  float edgeAO = smoothstep(0.74, 1.0, r);
-  col *= depthShade * (1.0 - edgeAO * 0.46);
+  // Distant grains are smaller, darker, and softly feathered (subtle depth defocus)
+  float depthShade = mix(0.54, 1.0, vDepth);
+  float edgeAO = smoothstep(0.70, 1.0, r);
+  col *= depthShade * (1.0 - edgeAO * 0.52);
 
-  // Gradually darken settled bed into seamless #14181B matching #sobre
+  float farSoft = 1.0 - smoothstep(0.28, 0.58, vDepth);
+  float edgeAlpha = mix(1.0, smoothstep(1.0, 0.70, r), farSoft);
+
+  // Edge-frame mask: keeps grains visible on top and sides while reading center blends smoothly into #14181B
+  float sideDist = min(vUv.x, 1.0 - vUv.x);
+  float edgeFrameMask = max(1.0 - smoothstep(0.0, 0.24, sideDist), 1.0 - smoothstep(0.0, 0.28, vUv.y));
   vec3 targetGraphite = vec3(0.078, 0.094, 0.106); // #14181B
-  float settleDarken = smoothstep(0.68, 0.98, uProgress);
-  col = mix(col, targetGraphite, settleDarken);
 
-  float alpha = smoothstep(0.0, 0.28, vLocalP);
+  if (uFrameMode >= 0.5) {
+    col = mix(col * 0.62, targetGraphite, 0.72);
+    float topSoft = smoothstep(0.0, 0.06, vUv.y);
+    float frameAlpha = edgeAlpha * edgeFrameMask * topSoft * (0.55 + 0.45 * vDepth);
+    if (frameAlpha <= 0.005) discard;
+    gl_FragColor = vec4(col, frameAlpha);
+    return;
+  }
+
+  float centerDarken = (1.0 - edgeFrameMask * 0.55) * smoothstep(0.70, 0.98, uProgress);
+  col = mix(col, targetGraphite, centerDarken);
+
+  float alpha = edgeAlpha * smoothstep(0.0, 0.28, vLocalP);
   gl_FragColor = vec4(col, alpha);
 }
 `;
@@ -239,56 +268,68 @@ function mulberry32(seed) {
   };
 }
 
-function createSubdividedGrain(cx, cy, radiusY, aspect, rot, rng, seed, delay, fall) {
-  const numVerts = 14 + Math.floor(rng() * 5); // 14..18 subdivided irregular corners
-  const outer = [];
-  const local = [];
+/**
+ * Multi-harmonic rock grain with 22..26 subdivided vertices (no star spikes, no flat straight edges).
+ */
+function createSubdividedRockGrain(cx, cy, radiusY, rot, rng, seed, delay, fall) {
+  const numVerts = 22 + Math.floor(rng() * 5); // 22..26 subdivisions
+  const offsets = [];
+  const locals = [];
   const cosR = Math.cos(rot);
   const sinR = Math.sin(rot);
-  const safeAsp = Math.max(aspect, 0.5);
 
-  const axisX = radiusY * (0.82 + rng() * 0.44);
-  const axisY = radiusY * (0.80 + rng() * 0.42);
-  const shear = (rng() - 0.5) * 0.34;
-  const notchA = Math.floor(rng() * numVerts);
-  const notchB = (notchA + Math.floor(numVerts * 0.46)) % numVerts;
-  const cleaveA = (notchA + 2) % numVerts;
+  const axisX = radiusY * (0.82 + rng() * 0.40);
+  const axisY = radiusY * (0.80 + rng() * 0.38);
+  const shear = (rng() - 0.5) * 0.26;
+
+  // Smooth multi-harmonic silhouette parameters + two gentle cleaved rock planes
+  const p2 = rng() * Math.PI * 2;
+  const p3 = rng() * Math.PI * 2;
+  const p4 = rng() * Math.PI * 2;
+  const p5 = rng() * Math.PI * 2;
+  const a2 = 0.09 + rng() * 0.08;
+  const a3 = 0.06 + rng() * 0.07;
+  const a4 = 0.04 + rng() * 0.05;
+  const a5 = 0.02 + rng() * 0.035;
+  const cleaveAngle1 = rng() * Math.PI * 2;
+  const cleaveAngle2 = cleaveAngle1 + 1.8 + rng() * 2.0;
 
   for (let i = 0; i < numVerts; i++) {
-    const baseAngle = (i / numVerts) * Math.PI * 2;
-    const jitter = (rng() - 0.5) * ((Math.PI * 0.62) / numVerts);
-    const a = baseAngle + jitter;
+    const theta = (i / numVerts) * Math.PI * 2 + (rng() - 0.5) * (0.14 / numVerts) * Math.PI;
+    let rad =
+      1.0 +
+      a2 * Math.cos(theta * 2 + p2) +
+      a3 * Math.cos(theta * 3 + p3) +
+      a4 * Math.cos(theta * 4 + p4) +
+      a5 * Math.cos(theta * 5 + p5);
 
-    let rad = 0.78 + rng() * 0.38;
-    if (i === notchA || i === notchB) {
-      rad *= 0.64 + rng() * 0.1;
-    } else if (i === cleaveA || i === (cleaveA + 1) % numVerts) {
-      rad *= 0.78 + rng() * 0.1;
-    } else if (i === (notchA + 1) % numVerts || i === (notchB + numVerts - 1) % numVerts) {
-      rad *= 1.12 + rng() * 0.14;
-    }
+    // Subtle smoothed rock cleaves (broad flat/chipped facets without sharp star points)
+    const d1 = Math.cos(theta - cleaveAngle1);
+    const d2 = Math.cos(theta - cleaveAngle2);
+    if (d1 > 0.58) rad *= 1.0 - (d1 - 0.58) * 0.38;
+    if (d2 > 0.65) rad *= 1.0 - (d2 - 0.65) * 0.34;
+    rad += (rng() - 0.5) * 0.035;
 
-    const rawLx = Math.cos(a) * rad * axisX;
-    const rawLy = Math.sin(a) * rad * axisY;
+    const rawLx = Math.cos(theta) * rad * axisX;
+    const rawLy = Math.sin(theta) * rad * axisY;
     const lx = rawLx + rawLy * shear;
     const ly = rawLy;
     const rx = lx * cosR - ly * sinR;
     const ry = lx * sinR + ly * cosR;
+    offsets.push([rx, ry]);
 
-    outer.push([cx + rx / safeAsp, cy + ry]);
-
-    const rawUx = Math.cos(a) * rad;
-    const rawUy = Math.sin(a) * rad;
+    const rawUx = Math.cos(theta) * rad;
+    const rawUy = Math.sin(theta) * rad;
     const ux = rawUx + rawUy * shear;
     const uy = rawUy;
-    local.push([ux * cosR - uy * sinR, ux * sinR + uy * cosR]);
+    locals.push([ux * cosR - uy * sinR, ux * sinR + uy * cosR]);
   }
 
-  return { cx, cy, rx: radiusY / safeAsp, ry: radiusY, outer, local, seed, delay, fall };
+  return { cx, cy, ry: radiusY, offsets, locals, seed, delay, fall };
 }
 
 function buildTransitionLayers(aspect) {
-  const rng = mulberry32(20261129);
+  const rng = mulberry32(20261130);
   const safeAsp = Math.max(aspect, 0.5);
   const isMobile = safeAsp < 0.9;
 
@@ -297,15 +338,18 @@ function buildTransitionLayers(aspect) {
     for (let iy = 0; iy < rows; iy++) {
       for (let ix = 0; ix < cols; ix++) {
         const stagger = (iy % 2) * (0.48 / cols);
-        const cx = -0.05 + ((ix + 0.15 + rng() * 0.7) / cols + stagger) * 1.1;
-        const cy = -0.06 + ((iy + 0.15 + rng() * 0.7) / rows) * 1.18;
+        const cx = -0.04 + ((ix + 0.14 + rng() * 0.72) / cols + stagger) * 1.08;
+        const cy = -0.05 + ((iy + 0.14 + rng() * 0.72) / rows) * 1.14;
         const ry = rMin + rng() * (rMax - rMin);
 
-        // Organic upward growth from bottom (no flat horizontal line across viewport)
-        const baseDelay = Math.max(0, Math.min(0.46, (1.06 - cy) * 0.36 + (rng() - 0.5) * jitterAmt));
-        const fall = 0.24 + rng() * 0.36 + (1.0 - Math.min(1, Math.max(0, cy))) * 0.18;
+        // Organic bottom-to-top accumulation without horizontal stripes
+        const baseDelay = Math.max(
+          0,
+          Math.min(0.45, (1.04 - cy) * 0.34 + (rng() - 0.5) * jitterAmt)
+        );
+        const fall = 0.24 + rng() * 0.34 + (1.0 - Math.min(1, Math.max(0, cy))) * 0.18;
         grains.push(
-          createSubdividedGrain(cx, cy, ry, safeAsp, rng() * Math.PI * 2, rng, rng(), baseDelay, fall)
+          createSubdividedRockGrain(cx, cy, ry, rng() * Math.PI * 2, rng, rng(), baseDelay, fall)
         );
       }
     }
@@ -313,40 +357,34 @@ function buildTransitionLayers(aspect) {
     const verts = [];
     const shadows = [];
     for (const g of grains) {
-      const n = g.outer.length;
-      const apexX = g.cx + Math.sin(g.seed * 11.3) * 0.1 * g.rx;
-      const apexY = g.cy + Math.cos(g.seed * 7.9) * 0.1 * g.ry;
+      const n = g.offsets.length;
+      const apexOffX = Math.sin(g.seed * 11.3) * 0.08 * g.ry;
+      const apexOffY = Math.cos(g.seed * 7.9) * 0.08 * g.ry;
+      const apexLocX = Math.sin(g.seed * 11.3) * 0.08;
+      const apexLocY = Math.cos(g.seed * 7.9) * 0.08;
 
       for (let i = 0; i < n; i++) {
-        const o0 = g.outer[i];
-        const o1 = g.outer[(i + 1) % n];
-        const l0 = g.local[i];
-        const l1 = g.local[(i + 1) % n];
+        const o0 = g.offsets[i];
+        const o1 = g.offsets[(i + 1) % n];
+        const l0 = g.locals[i];
+        const l1 = g.locals[(i + 1) % n];
 
         verts.push(
-          apexX, apexY, 0.0, 0.0, 0.0, g.seed, depthVal, g.delay, g.fall,
-          o0[0], o0[1], l0[0], l0[1], 1.0, g.seed, depthVal, g.delay, g.fall,
-          o1[0], o1[1], l1[0], l1[1], 1.0, g.seed, depthVal, g.delay, g.fall
+          g.cx, g.cy, apexOffX, apexOffY, apexLocX, apexLocY, 0.0, g.seed, depthVal, g.delay, g.fall,
+          g.cx, g.cy, o0[0], o0[1], l0[0], l0[1], 1.0, g.seed, depthVal, g.delay, g.fall,
+          g.cx, g.cy, o1[0], o1[1], l1[0], l1[1], 1.0, g.seed, depthVal, g.delay, g.fall
         );
       }
 
-      if (depthVal > 0.35) {
-        const shX = (0.008 / safeAsp) * depthVal;
-        const shY = 0.014 * depthVal;
-        const sc = 1.09;
-        const scx = g.cx + shX;
-        const scy = g.cy + shY;
-        const shOuter = g.outer.map(([vx, vy]) => [
-          scx + (vx - g.cx) * sc,
-          scy + (vy - g.cy) * sc,
-        ]);
+      if (depthVal > 0.32) {
+        const sc = 1.12;
         for (let i = 0; i < n; i++) {
-          const a = shOuter[i];
-          const b = shOuter[(i + 1) % n];
+          const o0 = g.offsets[i];
+          const o1 = g.offsets[(i + 1) % n];
           shadows.push(
-            scx, scy, 0.0, g.delay, g.fall,
-            a[0], a[1], 1.0, g.delay, g.fall,
-            b[0], b[1], 1.0, g.delay, g.fall
+            g.cx, g.cy, apexOffX * sc, apexOffY * sc, 0.0, g.seed, depthVal, g.delay, g.fall,
+            g.cx, g.cy, o0[0] * sc, o0[1] * sc, 1.0, g.seed, depthVal, g.delay, g.fall,
+            g.cx, g.cy, o1[0] * sc, o1[1] * sc, 1.0, g.seed, depthVal, g.delay, g.fall
           );
         }
       }
@@ -363,9 +401,12 @@ function buildTransitionLayers(aspect) {
   const colsBase = isMobile ? 7 : 12;
   const rowsBase = isMobile ? 10 : 8;
   return [
-    packLayer(colsBase, rowsBase, 0.068, 0.102, 0.32, 0.2),
-    packLayer(colsBase - 1, rowsBase, 0.062, 0.095, 0.68, 0.22),
-    packLayer(colsBase - 2, rowsBase - 1, 0.056, 0.088, 1.0, 0.24),
+    // Distant smaller darker layers first
+    packLayer(colsBase + 2, rowsBase + 2, 0.036, 0.056, 0.28, 0.20),
+    // Mid-depth chunky fractured bed
+    packLayer(colsBase, rowsBase, 0.062, 0.094, 0.66, 0.22),
+    // Foreground bold rocks
+    packLayer(colsBase - 2, rowsBase - 1, 0.060, 0.092, 1.0, 0.24),
   ];
 }
 
@@ -435,27 +476,24 @@ export class TransitionRenderer {
     gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-    this.backProg = createProg(gl, BACK_VERT, BACK_FRAG);
-    this.backQuad = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.backQuad);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    this.backLocs = {
-      aPos: gl.getAttribLocation(this.backProg, 'aPos'),
-      uProgress: gl.getUniformLocation(this.backProg, 'uProgress'),
-    };
-
     this.shadowProg = createProg(gl, TRANS_SHADOW_VERT, TRANS_SHADOW_FRAG);
     this.shadowLocs = {
-      aPos: gl.getAttribLocation(this.shadowProg, 'aPos'),
+      aCenter: gl.getAttribLocation(this.shadowProg, 'aCenter'),
+      aOffset: gl.getAttribLocation(this.shadowProg, 'aOffset'),
       aEdge: gl.getAttribLocation(this.shadowProg, 'aEdge'),
+      aSeed: gl.getAttribLocation(this.shadowProg, 'aSeed'),
+      aDepth: gl.getAttribLocation(this.shadowProg, 'aDepth'),
       aDelay: gl.getAttribLocation(this.shadowProg, 'aDelay'),
       aFall: gl.getAttribLocation(this.shadowProg, 'aFall'),
+      uAspect: gl.getUniformLocation(this.shadowProg, 'uAspect'),
       uProgress: gl.getUniformLocation(this.shadowProg, 'uProgress'),
+      uFrameMode: gl.getUniformLocation(this.shadowProg, 'uFrameMode'),
     };
 
     this.grainProg = createProg(gl, TRANS_GRAIN_VERT, TRANS_GRAIN_FRAG);
     this.grainLocs = {
-      aPos: gl.getAttribLocation(this.grainProg, 'aPos'),
+      aCenter: gl.getAttribLocation(this.grainProg, 'aCenter'),
+      aOffset: gl.getAttribLocation(this.grainProg, 'aOffset'),
       aLocal: gl.getAttribLocation(this.grainProg, 'aLocal'),
       aEdge: gl.getAttribLocation(this.grainProg, 'aEdge'),
       aSeed: gl.getAttribLocation(this.grainProg, 'aSeed'),
@@ -464,6 +502,7 @@ export class TransitionRenderer {
       aFall: gl.getAttribLocation(this.grainProg, 'aFall'),
       uAspect: gl.getUniformLocation(this.grainProg, 'uAspect'),
       uProgress: gl.getUniformLocation(this.grainProg, 'uProgress'),
+      uFrameMode: gl.getUniformLocation(this.grainProg, 'uFrameMode'),
     };
   }
 
@@ -489,15 +528,17 @@ export class TransitionRenderer {
 
       return {
         grainBuf,
-        grainCount: layer.vertices.length / 9,
+        grainCount: layer.vertices.length / 11,
         shadowBuf,
-        shadowCount: layer.shadowVertices.length / 5,
+        shadowCount: layer.shadowVertices.length / 9,
       };
     });
   }
 
-  render(progress) {
-    const p = Math.max(0, Math.min(1, progress));
+  render(progress, frameMode = false) {
+    const p = frameMode ? 1.0 : Math.max(0, Math.min(1, progress));
+    const fm = frameMode ? 1.0 : 0.0;
+
     if (this.mode === 'webgl' && this.gl) {
       const gl = this.gl;
       const w = this.canvas.width;
@@ -511,27 +552,38 @@ export class TransitionRenderer {
 
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      if (p <= 0.002) return;
+      if (!frameMode && p <= 0.002) return;
 
       const FSIZE = 4;
       for (let i = 0; i < this.layerBuffers.length; i++) {
         const lb = this.layerBuffers[i];
 
-        if (lb.shadowCount > 0) {
+        if (!frameMode && lb.shadowCount > 0) {
           gl.useProgram(this.shadowProg);
           gl.bindBuffer(gl.ARRAY_BUFFER, lb.shadowBuf);
-          gl.enableVertexAttribArray(this.shadowLocs.aPos);
-          gl.vertexAttribPointer(this.shadowLocs.aPos, 2, gl.FLOAT, false, 5 * FSIZE, 0);
+          gl.enableVertexAttribArray(this.shadowLocs.aCenter);
+          gl.vertexAttribPointer(this.shadowLocs.aCenter, 2, gl.FLOAT, false, 9 * FSIZE, 0);
+          gl.enableVertexAttribArray(this.shadowLocs.aOffset);
+          gl.vertexAttribPointer(this.shadowLocs.aOffset, 2, gl.FLOAT, false, 9 * FSIZE, 2 * FSIZE);
           gl.enableVertexAttribArray(this.shadowLocs.aEdge);
-          gl.vertexAttribPointer(this.shadowLocs.aEdge, 1, gl.FLOAT, false, 5 * FSIZE, 2 * FSIZE);
+          gl.vertexAttribPointer(this.shadowLocs.aEdge, 1, gl.FLOAT, false, 9 * FSIZE, 4 * FSIZE);
+          gl.enableVertexAttribArray(this.shadowLocs.aSeed);
+          gl.vertexAttribPointer(this.shadowLocs.aSeed, 1, gl.FLOAT, false, 9 * FSIZE, 5 * FSIZE);
+          gl.enableVertexAttribArray(this.shadowLocs.aDepth);
+          gl.vertexAttribPointer(this.shadowLocs.aDepth, 1, gl.FLOAT, false, 9 * FSIZE, 6 * FSIZE);
           gl.enableVertexAttribArray(this.shadowLocs.aDelay);
-          gl.vertexAttribPointer(this.shadowLocs.aDelay, 1, gl.FLOAT, false, 5 * FSIZE, 3 * FSIZE);
+          gl.vertexAttribPointer(this.shadowLocs.aDelay, 1, gl.FLOAT, false, 9 * FSIZE, 7 * FSIZE);
           gl.enableVertexAttribArray(this.shadowLocs.aFall);
-          gl.vertexAttribPointer(this.shadowLocs.aFall, 1, gl.FLOAT, false, 5 * FSIZE, 4 * FSIZE);
+          gl.vertexAttribPointer(this.shadowLocs.aFall, 1, gl.FLOAT, false, 9 * FSIZE, 8 * FSIZE);
+          gl.uniform1f(this.shadowLocs.uAspect, this.aspect);
           gl.uniform1f(this.shadowLocs.uProgress, p);
+          gl.uniform1f(this.shadowLocs.uFrameMode, fm);
           gl.drawArrays(gl.TRIANGLES, 0, lb.shadowCount);
-          gl.disableVertexAttribArray(this.shadowLocs.aPos);
+          gl.disableVertexAttribArray(this.shadowLocs.aCenter);
+          gl.disableVertexAttribArray(this.shadowLocs.aOffset);
           gl.disableVertexAttribArray(this.shadowLocs.aEdge);
+          gl.disableVertexAttribArray(this.shadowLocs.aSeed);
+          gl.disableVertexAttribArray(this.shadowLocs.aDepth);
           gl.disableVertexAttribArray(this.shadowLocs.aDelay);
           gl.disableVertexAttribArray(this.shadowLocs.aFall);
         }
@@ -539,24 +591,28 @@ export class TransitionRenderer {
         if (lb.grainCount > 0) {
           gl.useProgram(this.grainProg);
           gl.bindBuffer(gl.ARRAY_BUFFER, lb.grainBuf);
-          gl.enableVertexAttribArray(this.grainLocs.aPos);
-          gl.vertexAttribPointer(this.grainLocs.aPos, 2, gl.FLOAT, false, 9 * FSIZE, 0);
+          gl.enableVertexAttribArray(this.grainLocs.aCenter);
+          gl.vertexAttribPointer(this.grainLocs.aCenter, 2, gl.FLOAT, false, 11 * FSIZE, 0);
+          gl.enableVertexAttribArray(this.grainLocs.aOffset);
+          gl.vertexAttribPointer(this.grainLocs.aOffset, 2, gl.FLOAT, false, 11 * FSIZE, 2 * FSIZE);
           gl.enableVertexAttribArray(this.grainLocs.aLocal);
-          gl.vertexAttribPointer(this.grainLocs.aLocal, 2, gl.FLOAT, false, 9 * FSIZE, 2 * FSIZE);
+          gl.vertexAttribPointer(this.grainLocs.aLocal, 2, gl.FLOAT, false, 11 * FSIZE, 4 * FSIZE);
           gl.enableVertexAttribArray(this.grainLocs.aEdge);
-          gl.vertexAttribPointer(this.grainLocs.aEdge, 1, gl.FLOAT, false, 9 * FSIZE, 4 * FSIZE);
+          gl.vertexAttribPointer(this.grainLocs.aEdge, 1, gl.FLOAT, false, 11 * FSIZE, 6 * FSIZE);
           gl.enableVertexAttribArray(this.grainLocs.aSeed);
-          gl.vertexAttribPointer(this.grainLocs.aSeed, 1, gl.FLOAT, false, 9 * FSIZE, 5 * FSIZE);
+          gl.vertexAttribPointer(this.grainLocs.aSeed, 1, gl.FLOAT, false, 11 * FSIZE, 7 * FSIZE);
           gl.enableVertexAttribArray(this.grainLocs.aDepth);
-          gl.vertexAttribPointer(this.grainLocs.aDepth, 1, gl.FLOAT, false, 9 * FSIZE, 6 * FSIZE);
+          gl.vertexAttribPointer(this.grainLocs.aDepth, 1, gl.FLOAT, false, 11 * FSIZE, 8 * FSIZE);
           gl.enableVertexAttribArray(this.grainLocs.aDelay);
-          gl.vertexAttribPointer(this.grainLocs.aDelay, 1, gl.FLOAT, false, 9 * FSIZE, 7 * FSIZE);
+          gl.vertexAttribPointer(this.grainLocs.aDelay, 1, gl.FLOAT, false, 11 * FSIZE, 9 * FSIZE);
           gl.enableVertexAttribArray(this.grainLocs.aFall);
-          gl.vertexAttribPointer(this.grainLocs.aFall, 1, gl.FLOAT, false, 9 * FSIZE, 8 * FSIZE);
+          gl.vertexAttribPointer(this.grainLocs.aFall, 1, gl.FLOAT, false, 11 * FSIZE, 10 * FSIZE);
           gl.uniform1f(this.grainLocs.uAspect, this.aspect);
           gl.uniform1f(this.grainLocs.uProgress, p);
+          gl.uniform1f(this.grainLocs.uFrameMode, fm);
           gl.drawArrays(gl.TRIANGLES, 0, lb.grainCount);
-          gl.disableVertexAttribArray(this.grainLocs.aPos);
+          gl.disableVertexAttribArray(this.grainLocs.aCenter);
+          gl.disableVertexAttribArray(this.grainLocs.aOffset);
           gl.disableVertexAttribArray(this.grainLocs.aLocal);
           gl.disableVertexAttribArray(this.grainLocs.aEdge);
           gl.disableVertexAttribArray(this.grainLocs.aSeed);
@@ -565,56 +621,44 @@ export class TransitionRenderer {
           gl.disableVertexAttribArray(this.grainLocs.aFall);
         }
       }
-
-      if (p > 0.76) {
-        gl.useProgram(this.backProg);
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.backQuad);
-        gl.enableVertexAttribArray(this.backLocs.aPos);
-        gl.vertexAttribPointer(this.backLocs.aPos, 2, gl.FLOAT, false, 0, 0);
-        gl.uniform1f(this.backLocs.uProgress, p);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        gl.disableVertexAttribArray(this.backLocs.aPos);
-      }
       return;
     }
 
-    // 2D fallback only if WebGL is unavailable
+    // Canvas 2D fallback only if WebGL is unavailable
     const ctx = this.ctx2d;
     const w = this.canvas.width;
     const h = this.canvas.height;
     if (!ctx || w === 0 || h === 0) return;
     ctx.clearRect(0, 0, w, h);
-    if (p <= 0.002) return;
+    if (!frameMode && p <= 0.002) return;
 
     for (const layer of this.layers) {
       for (const g of layer.grains) {
-        const gp = Math.max(0, Math.min(1, (p - g.delay) / Math.max(0.25, 1 - g.delay * 0.85)));
+        const gp = frameMode
+          ? 1
+          : Math.max(0, Math.min(1, (p - g.delay) / Math.max(0.25, 1 - g.delay * 0.85)));
         if (gp <= 0.01) continue;
         const ease = 1 - Math.pow(1 - gp, 2.7);
-        const dy = -g.fall * (1 - ease) * h;
+        const dy = -g.fall * (1 - ease);
         ctx.beginPath();
-        g.outer.forEach(([px, py], idx) => {
-          if (idx === 0) ctx.moveTo(px * w, py * h + dy);
-          else ctx.lineTo(px * w, py * h + dy);
+        g.offsets.forEach(([ox, oy], idx) => {
+          const px = (g.cx + ox / this.aspect) * w;
+          const py = (g.cy + oy + dy) * h;
+          if (idx === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
         });
         ctx.closePath();
-        ctx.fillStyle = '#14181B';
+        ctx.fillStyle = frameMode ? 'rgba(22, 26, 30, 0.35)' : '#1A1F23';
         ctx.fill();
       }
-    }
-    if (p > 0.85) {
-      ctx.fillStyle = `rgba(20, 24, 27, ${((p - 0.85) / 0.15).toFixed(2)})`;
-      ctx.fillRect(0, 0, w, h);
     }
   }
 
   destroy() {
     if (this.mode === 'webgl' && this.gl) {
       const gl = this.gl;
-      if (this.backProg) gl.deleteProgram(this.backProg);
       if (this.shadowProg) gl.deleteProgram(this.shadowProg);
       if (this.grainProg) gl.deleteProgram(this.grainProg);
-      if (this.backQuad) gl.deleteBuffer(this.backQuad);
       for (const lb of this.layerBuffers) {
         gl.deleteBuffer(lb.grainBuf);
         gl.deleteBuffer(lb.shadowBuf);
