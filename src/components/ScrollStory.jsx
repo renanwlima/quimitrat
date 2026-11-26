@@ -1,15 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import FiltrationCanvas from './FiltrationCanvas';
 
-const STAGES = [
-  { id: 'topo', label: 'Início', progress: 0.0 },
-  { id: 'historia-entrada', label: 'Entrada', progress: 0.25 },
-  { id: 'historia-leito', label: 'Leito', progress: 0.45 },
-  { id: 'historia-poros', label: 'Poros', progress: 0.65 },
-  { id: 'historia-saida', label: 'Saída', progress: 0.84 },
-  { id: 'orcamento', label: 'Orçamento', progress: 0.98 },
-];
-
 function lerp(a, b, t) {
   return a + (b - a) * t;
 }
@@ -179,28 +170,28 @@ export default function ScrollStory() {
 
           {/* Stage 2: Traversing the bed */}
           <div
-            className="qm-story-caption-wrap"
+            className="qm-story-caption-wrap qm-story-caption-wrap--veil-strong"
             style={{
               opacity: !reducedMotion && activeStageIdx === 2 ? 1 : 0,
               transform: activeStageIdx === 2 ? 'translateY(0)' : 'translateY(10px)',
               pointerEvents: activeStageIdx === 2 ? 'auto' : 'none',
             }}
           >
-            <p className="qm-story-sentence qm-story-sentence--on-dark">
+            <p className="qm-story-sentence">
               Ao atravessar o leito, o fluxo contorna cada grão.
             </p>
           </div>
 
           {/* Stage 3: Grain zoom — Pores & Adsorption */}
           <div
-            className="qm-story-caption-wrap"
+            className="qm-story-caption-wrap qm-story-caption-wrap--veil-strong"
             style={{
               opacity: !reducedMotion && activeStageIdx === 3 ? 1 : 0,
               transform: activeStageIdx === 3 ? 'translateY(0)' : 'translateY(10px)',
               pointerEvents: activeStageIdx === 3 ? 'auto' : 'none',
             }}
           >
-            <p className="qm-story-sentence qm-story-sentence--on-dark">
+            <p className="qm-story-sentence">
               As impurezas aderem nos poros da superfície do carvão.
             </p>
           </div>
@@ -238,26 +229,7 @@ export default function ScrollStory() {
             >
               Pedir orçamento
             </button>
-            <p className="qm-stage-note">
-              Formulário completo de orçamento entra na próxima etapa após aprovação do topo.
-            </p>
           </div>
-
-          {/* Floating bottom chapter selector (desktop & mobile) */}
-          {!reducedMotion && (
-            <nav className="qm-chapters-dock" aria-label="Etapas da filtração">
-              {STAGES.map((st, idx) => (
-                <button
-                  key={st.id}
-                  type="button"
-                  className={`qm-chapter-btn ${activeStageIdx === idx ? 'active' : ''}`}
-                  onClick={() => scrollToStage(st.progress)}
-                >
-                  {st.label}
-                </button>
-              ))}
-            </nav>
-          )}
         </div>
       </div>
 

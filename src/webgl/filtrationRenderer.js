@@ -66,21 +66,32 @@ void main() {
   float waveB = fbm(adv * vec2(4.4, 11.0) - flow * uTime * 0.14);
   float ripples = waveA * 0.6 + waveB * 0.4;
 
-  // Light warm amber inlet palette derived around #C8964A + #F4F7F8
+  // Light warm amber inlet palette derived around #C8964A
   vec3 amberLight = vec3(0.88, 0.77, 0.57);
   vec3 amberWarm  = vec3(0.784, 0.588, 0.290); // #C8964A
   vec3 amberSilt  = vec3(0.73, 0.54, 0.27);
   vec3 turbidCol  = mix(amberWarm * 1.08, amberLight, ripples * 0.85 + 0.12);
   turbidCol = mix(turbidCol, amberSilt, smoothstep(0.56, 0.92, waveB) * 0.26 * (1.0 - contourClarity));
 
-  // Crystal clear outlet derived from #BFE3E8 (water) and #F4F7F8 (ice white)
-  vec3 clearIce   = vec3(0.957, 0.969, 0.973); // #F4F7F8
-  vec3 clearAqua  = vec3(0.749, 0.890, 0.910); // #BFE3E8
-  float softCaustic = fbm(p * vec2(3.1, 4.8) + vec2(-uTime * 0.13, uTime * 0.07));
-  vec3 clearCol = mix(clearAqua * 1.03, clearIce, ripples * 0.55 + 0.32);
-  clearCol += vec3(0.022, 0.026, 0.028) * smoothstep(0.45, 0.85, softCaustic);
+  // Treated water outlet gradient: #CDEBF3 near the bed -> #7EC4DC at the right border
+  vec3 outletNear = vec3(0.804, 0.922, 0.953); // #CDEBF3
+  vec3 outletFar  = vec3(0.494, 0.769, 0.863); // #7EC4DC
+  float outletSpan = smoothstep(0.60, 1.0, uv.x);
+  vec3 clearBase = mix(outletNear, outletFar, outletSpan);
+  vec3 clearCol = mix(clearBase * 0.97, mix(clearBase, vec3(0.957, 0.969, 0.973), 0.14), ripples * 0.65);
 
-  vec3 waterCol = mix(turbidCol, clearCol, contourClarity);
+  // Soft, slow caustics without bright streaks/veins
+  float causticA = fbm(p * vec2(2.2, 3.4) + vec2(-uTime * 0.042, uTime * 0.024));
+  float causticB = fbm(p * vec2(3.6, 4.9) + vec2(uTime * 0.028, -uTime * 0.032));
+  float softCaustic = smoothstep(0.42, 0.82, causticA * 0.55 + causticB * 0.45);
+  clearCol += vec3(0.038, 0.052, 0.060) * softCaustic * smoothstep(0.55, 0.98, contourClarity);
+
+  // Blend through a neutral mist bridge to avoid greenish hue when mixing amber and blue
+  vec3 neutralBridge = vec3(0.880, 0.896, 0.908);
+  float tIn  = smoothstep(0.0, 0.56, contourClarity);
+  float tOut = smoothstep(0.44, 1.0, contourClarity);
+  vec3 waterCol = mix(turbidCol, neutralBridge, tIn);
+  waterCol = mix(waterCol, clearCol, tOut);
 
   // Clean subtle crevice darkening only deep inside tight channels (reduced gray blur)
   float insideMound = smoothstep(0.08, 0.22, contourClarity) * (1.0 - smoothstep(0.82, 0.96, contourClarity));
@@ -182,36 +193,63 @@ float finePore(vec2 p, float scale) {
   vec2 f = fract(q);
   float h1 = hash21(cell + 19.3);
   float h2 = hash21(cell + 83.7);
-  if (h1 < 0.42) return 0.0;
-  vec2 center = vec2(0.24 + h2 * 0.52, 0.24 + fract(h1 * 9.7) * 0.52);
-  float d = length((f - center) / vec2(0.82 + h2 * 0.36, 1.12 - h2 * 0.3));
-  float rad = 0.13 + fract(h1 * 23.1) * 0.19;
-  return smoothstep(rad, rad * 0.15, d);
+  if (h1 < 0.40) return 0.0;
+  vec2 center = vec2(0.22 + h2 * 0.56, 0.22 + fract(h1 * 9.7) * 0.56);
+  vec2 dVec = f - center;
+  float ang = h1 * 6.28318;
+  float c = cos(ang);
+  float s = sin(ang);
+  vec2 rotD = vec2(dVec.x * c - dVec.y * s, dVec.x * s + dVec.y * c);
+  float d = length(rotD / vec2(0.78 + h2 * 0.44, 1.15 - h2 * 0.34));
+  float rad = 0.14 + fract(h1 * 23.1) * 0.20;
+  return smoothstep(rad, rad * 0.12, d);
+}
+
+float poreField(vec2 p, float zoomDetail) {
+  float p1 = finePore(p, 85.0);
+  float p2 = finePore(p + vec2(17.1, 9.4), 185.0);
+  float p3 = finePore(p + vec2(5.3, 31.8), 340.0);
+  float p4 = zoomDetail > 0.01 ? finePore(p + vec2(29.7, 11.1), 560.0) * zoomDetail : 0.0;
+  return clamp(p1 * 0.82 + p2 * 0.66 + p3 * 0.50 + p4 * 0.58, 0.0, 1.0);
+}
+
+float surfaceHeight(vec2 p, float zoomDetail, float poreVal) {
+  float macroFrac = fbm(p * 42.0);
+  float ridge = 1.0 - abs(vnoise(p * 68.0) * 2.0 - 1.0);
+  float roughGrit = fbm(p * 125.0);
+  float microGrit = vnoise(p * 290.0);
+  float rockH = macroFrac * 0.42 + ridge * 0.22 + roughGrit * 0.24 + microGrit * 0.12;
+  return rockH - poreVal * (0.42 + 0.34 * zoomDetail);
 }
 
 void main() {
   vec2 worldP = vec2(vUv.x * uAspect, vUv.y) + vec2(vSeed * 4.3, vSeed * 6.7);
+  float zoomDetail = smoothstep(1.15, 2.6, uCamZoom);
 
   float r = clamp(vEdge, 0.0, 1.0);
-  vec2 radialDir = length(vLocal) > 0.001 ? normalize(vLocal) : vec2(0.0, 0.0);
-  vec3 domeN = normalize(vec3(radialDir.x * r * 0.9, radialDir.y * r * 0.9, sqrt(max(0.06, 1.0 - r * r * 0.74))));
+  vec2 baseDir = length(vLocal) > 0.001 ? normalize(vLocal) : vec2(0.0, 0.0);
+  float dirWarp = (vnoise(worldP * 38.0) - 0.5) * 0.45;
+  vec2 warpedDir = vec2(
+    baseDir.x * cos(dirWarp) - baseDir.y * sin(dirWarp),
+    baseDir.x * sin(dirWarp) + baseDir.y * cos(dirWarp)
+  );
+  vec3 domeN = normalize(vec3(warpedDir.x * r * 0.62, warpedDir.y * r * 0.62, sqrt(max(0.12, 1.0 - r * r * 0.48))));
 
-  float eps = 0.0015 / max(1.0, uCamZoom * 0.6);
-  float bumpC = fbm(worldP * 115.0);
-  float bumpX = fbm((worldP + vec2(eps, 0.0)) * 115.0);
-  float bumpY = fbm((worldP + vec2(0.0, eps)) * 115.0);
-  float microGrit = vnoise(worldP * 310.0);
+  float eps = 0.0014 / max(1.0, uCamZoom * 0.65);
+  float poreC = poreField(worldP, zoomDetail);
+  float poreX = poreField(worldP + vec2(eps, 0.0), zoomDetail);
+  float poreY = poreField(worldP + vec2(0.0, eps), zoomDetail);
 
-  vec3 N = normalize(domeN + vec3((bumpC - bumpX) * 4.4, (bumpC - bumpY) * 4.4, 0.0));
-  N = normalize(N + vec3((microGrit - 0.5) * 0.44, (bumpC - 0.5) * 0.36, 0.0));
+  float hC = surfaceHeight(worldP, zoomDetail, poreC);
+  float hX = surfaceHeight(worldP + vec2(eps, 0.0), zoomDetail, poreX);
+  float hY = surfaceHeight(worldP + vec2(0.0, eps), zoomDetail, poreY);
 
-  // Fine dark micropores (extra ultra-fine pore octave becomes crisp when camera zooms into a grain)
-  float p1 = finePore(worldP, 95.0);
-  float p2 = finePore(worldP + vec2(17.1, 9.4), 210.0);
-  float p3 = finePore(worldP + vec2(5.3, 31.8), 380.0);
-  float zoomDetail = smoothstep(1.3, 2.8, uCamZoom);
-  float p4 = zoomDetail > 0.01 ? finePore(worldP + vec2(29.7, 11.1), 620.0) * zoomDetail : 0.0;
-  float poreMask = clamp(p1 * 0.85 + p2 * 0.65 + p3 * 0.48 + p4 * 0.55, 0.0, 1.0);
+  float microGrit = vnoise(worldP * 290.0);
+  float roughC = fbm(worldP * 125.0);
+  float reliefGain = mix(3.6, 5.2, zoomDetail);
+
+  vec3 N = normalize(domeN + vec3((hC - hX) * reliefGain, (hC - hY) * reliefGain, 0.0));
+  N = normalize(N + vec3((microGrit - 0.5) * (0.42 + 0.24 * zoomDetail), (roughC - 0.5) * (0.36 + 0.20 * zoomDetail), 0.0));
 
   vec3 keyDir = normalize(vec3(-0.48, -0.58, 0.66));
   vec3 fillDir = normalize(vec3(0.55, 0.32, 0.77));
@@ -227,8 +265,8 @@ void main() {
   vec3 col = baseDark + midChar * (0.28 + diffKey * 0.82) + highChar * pow(diffKey, 1.7) * 0.38;
   col += vec3(0.036, 0.042, 0.048) * diffFill * 0.35;
 
-  col *= mix(0.76, 1.15, bumpC * 0.6 + microGrit * 0.4);
-  col *= (1.0 - poreMask * 0.78);
+  col *= mix(0.76, 1.15, roughC * 0.6 + microGrit * 0.4);
+  col *= (1.0 - poreC * (0.68 + 0.14 * zoomDetail));
 
   // Gentle depth darkening + clean rim AO
   float edgeAO = smoothstep(0.72, 1.0, r);
@@ -236,7 +274,7 @@ void main() {
 
   // Far background fringe grains (depth < 0.15): softer edge + slightly lighter water depth fade
   float farMask = 1.0 - smoothstep(0.08, 0.22, vDepth);
-  vec3 waterFog = mix(vec3(0.68, 0.58, 0.42), vec3(0.62, 0.76, 0.80), smoothstep(0.28, 0.72, vUv.x));
+  vec3 waterFog = mix(vec3(0.68, 0.58, 0.42), vec3(0.74, 0.88, 0.93), smoothstep(0.28, 0.72, vUv.x));
   col = mix(col, mix(col * 1.18, waterFog, 0.42), farMask);
   float alpha = mix(1.0, smoothstep(1.0, 0.74, r) * 0.78, farMask);
 
@@ -664,9 +702,9 @@ export class FiltrationRenderer {
     const grad = ctx.createLinearGradient(0, 0, w, 0);
     grad.addColorStop(0.0, '#D9AF6B');
     grad.addColorStop(0.28, '#C8964A');
-    grad.addColorStop(0.55, '#BFD2D5');
-    grad.addColorStop(0.75, '#BFE3E8');
-    grad.addColorStop(1.0, '#F4F7F8');
+    grad.addColorStop(0.52, '#E1E5E8');
+    grad.addColorStop(0.68, '#CDEBF3');
+    grad.addColorStop(1.0, '#7EC4DC');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 

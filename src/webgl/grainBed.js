@@ -60,33 +60,85 @@ function signedDistancePolygon(px, py, pts) {
 }
 
 /**
- * Isotropically rotated compact chunky granule (radius is in viewport height units).
+ * Isotropically rotated compact asymmetric granule (radius is in viewport height units).
  */
-function createIsotropicGrain(cx, cy, radiusY, aspect, rot, rng, seed) {
-  const numVerts = 7 + Math.floor(rng() * 3); // 7..9 broken angular corners
+function createIsotropicGrain(cx, cy, radiusY, aspect, rot, rng, seed, forceArchetype = null) {
+  const archetype = forceArchetype !== null ? forceArchetype : Math.floor(rng() * 4);
   const outer = [];
   const local = [];
   const cosR = Math.cos(rot);
   const sinR = Math.sin(rot);
   const safeAsp = Math.max(aspect, 0.5);
 
-  // Subtle natural chunk elongation in local grain space BEFORE rotating
-  const axisX = radiusY * (0.86 + rng() * 0.28);
-  const axisY = radiusY * (0.86 + rng() * 0.28);
-  const flatA = Math.floor(rng() * numVerts);
-  const flatB = (flatA + 3) % numVerts;
+  let numVerts = 9;
+  let angleJitterScale = 0.65;
+  let axisX = radiusY * (0.84 + rng() * 0.34);
+  let axisY = radiusY * (0.84 + rng() * 0.34);
+  let shear = 0.0;
+
+  if (archetype === 0) {
+    // Chipped irregular chunk: 9..11 broken vertices, cleaved flat/recessed faces & jagged corners
+    numVerts = 9 + Math.floor(rng() * 3);
+    angleJitterScale = 0.68;
+  } else if (archetype === 1) {
+    // Asymmetric fractured wedge: broader aspect + subtle shear
+    numVerts = 7 + Math.floor(rng() * 4);
+    angleJitterScale = 0.72;
+    axisX = radiusY * (0.78 + rng() * 0.46);
+    axisY = radiusY * (0.78 + rng() * 0.46);
+    shear = (rng() - 0.5) * 0.44;
+  } else if (archetype === 2) {
+    // Notched lump: 9..12 vertices with 1-2 concave chipped notches
+    numVerts = forceArchetype === 2 ? 11 : 9 + Math.floor(rng() * 4);
+    angleJitterScale = 0.64;
+  } else {
+    // Broken blocky shard: 6..9 vertices with one clipped side & wide angular irregularity
+    numVerts = 6 + Math.floor(rng() * 4);
+    angleJitterScale = 0.76;
+  }
+
+  const cleaveA = Math.floor(rng() * numVerts);
+  const cleaveB = (cleaveA + Math.max(2, Math.floor(numVerts * 0.45))) % numVerts;
+  const peakIdx = (cleaveA + 1) % numVerts;
+  const peakIdx2 = (cleaveB + 1) % numVerts;
+  const notchA = Math.floor(rng() * numVerts);
+  const notchB = (notchA + Math.max(3, Math.floor(numVerts * 0.5))) % numVerts;
+  const hasSecondNotch = rng() < 0.55;
 
   for (let i = 0; i < numVerts; i++) {
     const baseAngle = (i / numVerts) * Math.PI * 2;
-    const angleJitter = (rng() - 0.5) * (Math.PI * 0.44 / numVerts);
+    const angleJitter = (rng() - 0.5) * ((Math.PI * angleJitterScale) / numVerts);
     const a = baseAngle + angleJitter;
 
     let rad = 0.8 + rng() * 0.34;
-    if (i === flatA || i === flatB) rad *= 0.87;
 
-    // 1:1 world coordinates -> rotate isotropically -> divide X by aspect for UV space
-    const lx = Math.cos(a) * rad * axisX;
-    const ly = Math.sin(a) * rad * axisY;
+    if (archetype === 0) {
+      rad = 0.82 + rng() * 0.28;
+      if (i === cleaveA || i === cleaveB) rad *= 0.68 + rng() * 0.1;
+      else if (i === peakIdx || (i === peakIdx2 && rng() < 0.65)) rad *= 1.14 + rng() * 0.11;
+    } else if (archetype === 1) {
+      rad = 0.72 + rng() * 0.52;
+    } else if (archetype === 2) {
+      rad = 0.88 + rng() * 0.26;
+      if (i === notchA || (hasSecondNotch && i === notchB)) {
+        rad = 0.6 + rng() * 0.12;
+      } else if (
+        i === (notchA + 1) % numVerts ||
+        i === (notchA + numVerts - 1) % numVerts ||
+        (hasSecondNotch && (i === (notchB + 1) % numVerts || i === (notchB + numVerts - 1) % numVerts))
+      ) {
+        rad = 1.08 + rng() * 0.14;
+      }
+    } else {
+      rad = 0.68 + rng() * 0.58;
+      if (i === cleaveA || i === (cleaveA + 1) % numVerts) rad *= 0.78;
+    }
+
+    // 1:1 world coordinates -> shear/rotate isotropically -> divide X by aspect for UV space
+    const rawLx = Math.cos(a) * rad * axisX;
+    const rawLy = Math.sin(a) * rad * axisY;
+    const lx = rawLx + rawLy * shear;
+    const ly = rawLy;
     const rxWorld = lx * cosR - ly * sinR;
     const ryWorld = lx * sinR + ly * cosR;
 
@@ -94,8 +146,10 @@ function createIsotropicGrain(cx, cy, radiusY, aspect, rot, rng, seed) {
     const wy = cy + ryWorld;
     outer.push([wx, wy]);
 
-    const ux = Math.cos(a) * rad;
-    const uy = Math.sin(a) * rad;
+    const rawUx = Math.cos(a) * rad;
+    const rawUy = Math.sin(a) * rad;
+    const ux = rawUx + rawUy * shear;
+    const uy = rawUy;
     local.push([ux * cosR - uy * sinR, ux * sinR + uy * cosR]);
   }
 
@@ -136,8 +190,8 @@ function buildGrainMeshVertices(grains, layerDepth, aspect) {
     const n = outer.length;
     const gSeed = seed + albedo * 0.17;
 
-    const apexX = cx + Math.sin(seed * 11.3) * 0.15 * g.rx;
-    const apexY = cy + Math.cos(seed * 7.9) * 0.15 * g.ry;
+    const apexX = cx + Math.sin(seed * 11.3) * 0.11 * g.rx;
+    const apexY = cy + Math.cos(seed * 7.9) * 0.11 * g.ry;
 
     for (let i = 0; i < n; i++) {
       const o0 = outer[i];
@@ -288,7 +342,7 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
   const heroY = 0.5;
   const heroX = leftContour(heroY) + 0.055;
   const heroRy = isMobile ? 0.024 : 0.0215;
-  const heroGrainObj = createIsotropicGrain(heroX, heroY, heroRy, safeAsp, 0.72, mulberry32(9911), 0.777);
+  const heroGrainObj = createIsotropicGrain(heroX, heroY, heroRy, safeAsp, 0.72, mulberry32(9911), 0.777, 2);
   layer2.push(heroGrainObj);
 
   const obstacleGrains = [...layer1, ...layer2];
