@@ -204,89 +204,79 @@ float fbm(vec2 p) {
   return v;
 }
 
-float finePore(vec2 p, float scale) {
-  vec2 q = p * scale;
-  vec2 cell = floor(q);
-  vec2 f = fract(q);
-  float h1 = hash21(cell + 19.3);
-  float h2 = hash21(cell + 83.7);
-  if (h1 < 0.40) return 0.0;
-  vec2 center = vec2(0.22 + h2 * 0.56, 0.22 + fract(h1 * 9.7) * 0.56);
-  vec2 dVec = f - center;
-  float ang = h1 * 6.28318;
-  float c = cos(ang);
-  float s = sin(ang);
-  vec2 rotD = vec2(dVec.x * c - dVec.y * s, dVec.x * s + dVec.y * c);
-  float d = length(rotD / vec2(0.78 + h2 * 0.44, 1.15 - h2 * 0.34));
-  float rad = 0.14 + fract(h1 * 23.1) * 0.20;
-  return smoothstep(rad, rad * 0.12, d);
-}
+float crushedStoneHeight(vec2 p, float grainSeed, float zoomDetail, out float cavitiesOut, out float gritOut) {
+  vec2 warp = vec2(vnoise(p * 1.45 + 3.1), vnoise(p * 1.45 + vec2(19.3, 7.7))) * 0.36;
+  float mineral = fbm(p * 2.1 + warp);
+  float fineGrit = vnoise(p * 10.5) * 0.56 + vnoise(p * 22.0) * 0.44;
+  float microGrit = zoomDetail > 0.01 ? vnoise(p * 34.0) * zoomDetail : 0.0;
 
-float poreField(vec2 p, float zoomDetail) {
-  float p1 = finePore(p, 85.0);
-  float p2 = finePore(p + vec2(17.1, 9.4), 185.0);
-  float p3 = finePore(p + vec2(5.3, 31.8), 340.0);
-  float p4 = zoomDetail > 0.01 ? finePore(p + vec2(29.7, 11.1), 560.0) * zoomDetail : 0.0;
-  return clamp(p1 * 0.82 + p2 * 0.66 + p3 * 0.50 + p4 * 0.58, 0.0, 1.0);
-}
+  // Crisp fracture striations & hairline fissures (no round sponge holes)
+  float striaA = pow(1.0 - abs(vnoise(p * vec2(1.3, 6.2) + warp * 0.5) * 2.0 - 1.0), 4.2);
+  float fissure = smoothstep(0.84, 0.96, 1.0 - abs(vnoise(p * 1.85 + warp * 1.6) * 2.0 - 1.0));
 
-float surfaceHeight(vec2 p, float zoomDetail, float poreVal) {
-  float macroFrac = fbm(p * 42.0);
-  float ridge = 1.0 - abs(vnoise(p * 68.0) * 2.0 - 1.0);
-  float roughGrit = fbm(p * 125.0);
-  float microGrit = vnoise(p * 290.0);
-  float rockH = macroFrac * 0.42 + ridge * 0.22 + roughGrit * 0.24 + microGrit * 0.12;
-  return rockH - poreVal * (0.42 + 0.34 * zoomDetail);
+  // Sparse irregular cavities of widely varying sizes
+  float largeChip = smoothstep(0.76, 0.91, fbm(p * 1.15 + vec2(11.3, 4.7) + grainSeed * 5.0));
+  float smallChip = smoothstep(0.80, 0.93, fbm(p * 3.4 + vec2(3.7, 17.9)));
+  cavitiesOut = clamp(largeChip * 0.85 + smallChip * 0.55 + fissure * 0.65, 0.0, 1.0);
+  gritOut = clamp(fineGrit + microGrit * 0.25, 0.0, 1.0);
+
+  return mineral * 0.48 + gritOut * 0.24 - striaA * 0.16 - fissure * (0.42 + 0.14 * zoomDetail) - largeChip * 0.60 - smallChip * 0.34;
 }
 
 void main() {
-  vec2 worldP = vec2(vUv.x * uAspect, vUv.y) + vec2(vSeed * 4.3, vSeed * 6.7);
   float zoomDetail = smoothstep(1.15, 2.6, uCamZoom);
+
+  // Strict OBJECT-LOCAL mineral coordinates with per-grain unique rotation & offset
+  float grainAng = vSeed * 6.28318 * 3.7;
+  float cg = cos(grainAng);
+  float sg = sin(grainAng);
+  vec2 rotLocal = vec2(vLocal.x * cg - vLocal.y * sg, vLocal.x * sg + vLocal.y * cg);
+  vec2 objP = rotLocal * (1.95 + fract(vSeed * 7.3) * 0.80) + vec2(fract(vSeed * 19.3) * 43.0, fract(vSeed * 37.1) * 61.0);
 
   float r = clamp(vEdge, 0.0, 1.0);
   vec2 baseDir = length(vLocal) > 0.001 ? normalize(vLocal) : vec2(0.0, 0.0);
-  float dirWarp = (vnoise(worldP * 38.0) - 0.5) * 0.45;
+  float dirWarp = (vnoise(objP * 1.6) - 0.5) * 0.45;
   vec2 warpedDir = vec2(
     baseDir.x * cos(dirWarp) - baseDir.y * sin(dirWarp),
     baseDir.x * sin(dirWarp) + baseDir.y * cos(dirWarp)
   );
-  vec3 domeN = normalize(vec3(warpedDir.x * r * 0.62, warpedDir.y * r * 0.62, sqrt(max(0.12, 1.0 - r * r * 0.48))));
+  vec3 domeN = normalize(vec3(warpedDir.x * r * 0.66, warpedDir.y * r * 0.66, sqrt(max(0.10, 1.0 - r * r * 0.50))));
 
-  float eps = 0.0014 / max(1.0, uCamZoom * 0.65);
-  float poreC = poreField(worldP, zoomDetail);
-  float poreX = poreField(worldP + vec2(eps, 0.0), zoomDetail);
-  float poreY = poreField(worldP + vec2(0.0, eps), zoomDetail);
+  float eps = 0.022 / max(1.0, uCamZoom * 0.5);
+  float cavC, cavX, cavY, gritC, unusedG;
+  float hC = crushedStoneHeight(objP, vSeed, zoomDetail, cavC, gritC);
+  float hX = crushedStoneHeight(objP + vec2(eps, 0.0), vSeed, zoomDetail, cavX, unusedG);
+  float hY = crushedStoneHeight(objP + vec2(0.0, eps), vSeed, zoomDetail, cavY, unusedG);
 
-  float hC = surfaceHeight(worldP, zoomDetail, poreC);
-  float hX = surfaceHeight(worldP + vec2(eps, 0.0), zoomDetail, poreX);
-  float hY = surfaceHeight(worldP + vec2(0.0, eps), zoomDetail, poreY);
-
-  float microGrit = vnoise(worldP * 290.0);
-  float roughC = fbm(worldP * 125.0);
-  float reliefGain = mix(3.6, 5.2, zoomDetail);
+  float roughC = fbm(objP * 3.8);
+  float reliefGain = mix(4.2, 5.6, zoomDetail);
 
   vec3 N = normalize(domeN + vec3((hC - hX) * reliefGain, (hC - hY) * reliefGain, 0.0));
-  N = normalize(N + vec3((microGrit - 0.5) * (0.42 + 0.24 * zoomDetail), (roughC - 0.5) * (0.36 + 0.20 * zoomDetail), 0.0));
+  N = normalize(N + vec3((gritC - 0.5) * (0.46 + 0.18 * zoomDetail), (roughC - 0.5) * (0.38 + 0.16 * zoomDetail), 0.0));
 
   vec3 keyDir = normalize(vec3(-0.48, -0.58, 0.66));
   vec3 fillDir = normalize(vec3(0.55, 0.32, 0.77));
   float diffKey = max(dot(N, keyDir), 0.0);
   float diffFill = max(dot(N, fillDir), 0.0);
 
-  // Uniform deep matte graphite (#14181B core) from top to bottom + subtle edge rim highlight
-  float toneVar = 0.86 + fract(vSeed * 17.3) * 0.28;
+  // Uniform deep matte graphite (#14181B core) + subtle micro-glint & edge rim highlight
+  float toneVar = 0.84 + fract(vSeed * 17.3) * 0.32;
   vec3 baseDark = vec3(0.052, 0.062, 0.072);
-  vec3 midChar  = vec3(0.112, 0.125, 0.138) * toneVar;
-  vec3 highChar = vec3(0.205, 0.222, 0.240) * toneVar;
+  vec3 midChar  = vec3(0.114, 0.128, 0.142) * toneVar;
+  vec3 highChar = vec3(0.212, 0.230, 0.248) * toneVar;
 
-  vec3 col = baseDark + midChar * (0.28 + diffKey * 0.82) + highChar * pow(diffKey, 1.7) * 0.38;
+  vec3 col = baseDark + midChar * (0.26 + diffKey * 0.84) + highChar * pow(diffKey, 1.65) * 0.40;
   col += vec3(0.036, 0.042, 0.048) * diffFill * 0.35;
+
+  vec3 halfDir = normalize(keyDir + vec3(0.0, 0.0, 1.0));
+  float microGlint = pow(max(dot(N, halfDir), 0.0), 26.0) * (0.12 + 0.10 * gritC);
+  col += vec3(0.14, 0.155, 0.17) * microGlint;
 
   float edgeRim = smoothstep(0.68, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r)) * diffKey;
   col += vec3(0.085, 0.095, 0.105) * edgeRim;
 
-  col *= mix(0.76, 1.15, roughC * 0.6 + microGrit * 0.4);
-  col *= (1.0 - poreC * (0.68 + 0.14 * zoomDetail));
+  col *= mix(0.76, 1.15, roughC * 0.58 + gritC * 0.42);
+  col *= (1.0 - cavC * (0.64 + 0.10 * zoomDetail));
 
   // Gentle depth darkening + clean rim AO
   float edgeAO = smoothstep(0.72, 1.0, r);

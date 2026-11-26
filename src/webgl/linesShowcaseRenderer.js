@@ -1,10 +1,12 @@
 /**
  * Quimitrat — Macro Product 3D WebGL Showcase for Linhas (Granulado, Pó, Pellet)
- * - Continuous studio cyclorama background (NO horizon line)
- * - Macro framing (~80% viewport width across all 3 formats, zero edge clipping even during drop)
- * - Solid multi-layer dense heaps with ground contact shadow anchored directly to base
- * - Dark graphite material (not pure black) with lateral key light, fill, rim contour & pores
- * - Pellet includes 4-ring beveled shoulders, slightly irregular broken ends, and extrusion streaks
+ * - Studio Scenario: Soft blurred petrol-blue wall (#1F4450 -> #35606C) behind a perspective
+ *   medium-gray stone workbench, warm lateral product key light, and unified base shadow
+ * - Circular soft shadows strictly zero at perimeter (zero gray squares)
+ * - Grounded contacts for all pieces (zero floating pieces)
+ * - Crushed-stone fractured mineral shader on Granulado (zero round sponge pores)
+ * - Realistic fine Powder: 34x72 organic conical pile + shader-discarded irregular dust particles
+ *   resting strictly outside the base perimeter on the stone bench (zero squares/diamonds/rings)
  */
 
 const STUDIO_VERT = `
@@ -22,25 +24,101 @@ const STUDIO_FRAG = `
 precision highp float;
 varying vec2 vUv;
 uniform float uAspect;
+uniform float uYaw;
+uniform float uPitch;
 uniform vec2 uCursor;
+
+float hash21(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+}
+
+float vnoise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i + vec2(0.0, 0.0)), hash21(i + vec2(1.0, 0.0)), u.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+
+float fbm2(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int i = 0; i < 3; i++) {
+    v += a * vnoise2(p);
+    p = m * p * 2.07 + vec2(5.1, 2.3);
+    a *= 0.5;
+  }
+  return v;
+}
+
 void main() {
-  // Continuous soft studio cyclorama (no horizon line)
-  vec2 p = vec2((vUv.x - 0.5) * uAspect, vUv.y - 0.5);
-  vec2 keyPos = vec2(-0.38 + uCursor.x * 0.06, -0.32 + uCursor.y * 0.04);
-  float dKey = length(p - keyPos);
-  float vig = length(p * vec2(0.76, 1.0));
+  float sx = vUv.x * 2.0 - 1.0;
+  float sy = 1.0 - vUv.y * 2.0;
 
-  vec3 studioHi  = vec3(0.968, 0.980, 0.988);
-  vec3 studioMid = vec3(0.920, 0.941, 0.953);
-  vec3 studioLow = vec3(0.858, 0.888, 0.906);
+  // Petrol-blue studio backdrop wall (#1F4450 -> #35606C) with gentle out-of-focus lateral studio glow
+  vec3 wallDark  = vec3(0.122, 0.267, 0.314); // #1F4450
+  vec3 wallLight = vec3(0.208, 0.376, 0.424); // #35606C
+  float wallGrad = clamp((1.0 - vUv.y) * 0.68 + (1.0 - vUv.x) * 0.32, 0.0, 1.0);
+  vec3 wallCol = mix(wallDark, wallLight, smoothstep(0.05, 0.92, wallGrad));
+  // Subtle warm studio key light spill on left side of backdrop wall
+  float wallGlow = exp(-length(vec2((vUv.x - 0.18) * uAspect, vUv.y - 0.24)) * 1.45);
+  wallCol += vec3(0.055, 0.068, 0.068) * wallGlow;
 
-  vec3 col = mix(studioHi, studioMid, smoothstep(0.16, 0.96, dKey));
-  col = mix(col, studioLow, smoothstep(0.46, 1.18, vig) * 0.65);
+  // Solve intersection with horizontal stone workbench plane (y = 0) matching MESH_3D_VERT camera
+  float camDist = 1.98;
+  float fov = 2.45;
+  float vy = (sy + 0.17) / fov;
+  float cP = cos(uPitch);
+  float sP = sin(uPitch);
+  float denom = sP - vy * cP;
 
-  // Soft studio ground shadow united directly with the base of the 3D pile
-  vec2 floorP = vec2((vUv.x - 0.52) * uAspect, (vUv.y - 0.69) * 3.15);
-  float amb = exp(-dot(floorP, floorP) * 2.15);
-  col *= 1.0 - amb * 0.22;
+  vec3 col = wallCol;
+
+  if (denom > 0.02) {
+    float z1 = (-vy * camDist) / denom;
+    if (z1 > -1.35 && z1 < 2.4) {
+      float pz = max(0.35, camDist - z1 * cP);
+      float x1 = (sx * uAspect * pz) / fov;
+
+      // Subtle matte medium-gray stone workbench texture, softly out-of-focus toward back edge
+      float backBlur = smoothstep(-0.35, -1.32, z1);
+      vec2 benchUv = vec2(x1, z1) * 3.6;
+      float stoneMacro = fbm2(benchUv);
+      float stoneFine = mix(vnoise2(benchUv * 7.5), 0.5, backBlur * 0.85);
+      float stoneSpeck = mix(vnoise2(benchUv * 18.0), 0.5, backBlur);
+
+      vec3 stoneMid  = vec3(0.515, 0.538, 0.556);
+      vec3 stoneWarm = vec3(0.585, 0.592, 0.596);
+      vec3 stoneCool = vec3(0.415, 0.448, 0.472);
+
+      // Warm lateral light falloff from the left (-x1)
+      float lateralLight = smoothstep(1.25, -1.15, x1 + z1 * 0.18);
+      vec3 benchCol = mix(stoneCool, stoneMid, smoothstep(0.15, 0.85, lateralLight));
+      benchCol = mix(benchCol, stoneWarm, lateralLight * 0.42);
+      benchCol *= mix(0.90, 1.08, stoneMacro * 0.55 + stoneFine * 0.30 + stoneSpeck * 0.15);
+
+      // Rotate into pile-local XZ so the base ground shadow hugs the product and casts away from left key light
+      float cY = cos(uYaw);
+      float sY = sin(uYaw);
+      float wx = x1 * cY + z1 * sY;
+      float wz = -x1 * sY + z1 * cY;
+      vec2 shShift = vec2(x1 - 0.11, z1 + 0.04);
+      float dShadow = length(shShift / vec2(0.76, 0.68));
+      float dCore = length(vec2(wx, wz) / vec2(0.66, 0.66));
+      float groundShadow = exp(-dShadow * dShadow * 1.95) * 0.48 + exp(-dCore * dCore * 2.55) * 0.36;
+      benchCol *= 1.0 - clamp(groundShadow, 0.0, 0.68);
+
+      // Soft depth-of-field edge along the back of the stone bench into the petrol-blue wall
+      float benchMask = smoothstep(-1.32, -0.96, z1);
+      // Slight horizon darkening right where wall meets bench
+      float cornerCrease = exp(-abs(z1 + 1.08) * 6.5) * 0.14;
+      col = mix(wallCol * (1.0 - cornerCrease), benchCol, benchMask);
+    }
+  }
 
   gl_FragColor = vec4(col, 1.0);
 }
@@ -50,6 +128,7 @@ const SHADOW_3D_VERT = `
 precision highp float;
 attribute vec3 aRestCenter;
 attribute vec3 aLocal;
+attribute vec2 aQuadUv;
 attribute vec3 aAnim; // x=delay, y=fallHeight, z=seed
 uniform float uAspect;
 uniform float uYaw;
@@ -57,7 +136,7 @@ uniform float uPitch;
 uniform float uAnimT;
 uniform float uMode; // 0=rest, 1=in, -1=out
 uniform float uKind; // 0=granulado, 1=po, 2=pellet
-varying vec2 vUv;
+varying vec2 vQuadUv;
 varying float vAlpha;
 
 vec2 projectPoint(vec3 wPos, float cY, float sY, float cP, float sP, float asp) {
@@ -91,7 +170,8 @@ void main() {
   }
 
   float scaleMul = uKind > 0.5 && uKind < 1.5 ? (0.45 + 0.55 * clamp(uAnimT, 0.0, 1.0)) : 1.0;
-  vec3 floorPos = vec3(center.x + aLocal.x * scaleMul + 0.018, 0.001, center.z + aLocal.z * scaleMul + 0.018);
+  // Offset shadow slightly toward the right (+X) away from the warm left lateral studio light
+  vec3 floorPos = vec3(center.x + aLocal.x * scaleMul + 0.022, 0.001, center.z + aLocal.z * scaleMul + 0.012);
 
   float cY = cos(uYaw);
   float sY = sin(uYaw);
@@ -99,7 +179,7 @@ void main() {
   float sP = sin(uPitch);
   vec2 clip = projectPoint(floorPos, cY, sY, cP, sP, uAspect);
 
-  vUv = aLocal.xz;
+  vQuadUv = aQuadUv;
   vAlpha = alpha;
   gl_Position = vec4(clip, 0.92, 1.0);
 }
@@ -107,13 +187,16 @@ void main() {
 
 const SHADOW_3D_FRAG = `
 precision highp float;
-varying vec2 vUv;
+varying vec2 vQuadUv;
 varying float vAlpha;
 void main() {
-  float d = length(vUv) / max(0.001, 0.095);
-  float a = smoothstep(1.0, 0.12, d) * 0.28 * vAlpha;
+  // Normalized circular falloff strictly reaching 0 inside the quad (zero square corners)
+  float d = length(vQuadUv);
+  if (d >= 1.0) discard;
+  float falloff = 1.0 - smoothstep(0.0, 1.0, d);
+  float a = pow(falloff, 1.85) * 0.34 * vAlpha;
   if (a <= 0.004) discard;
-  gl_FragColor = vec4(0.055, 0.070, 0.085, a);
+  gl_FragColor = vec4(0.04, 0.05, 0.06, a);
 }
 `;
 
@@ -154,7 +237,6 @@ void main() {
     alpha = clamp(t * 3.0, 0.0, 1.0);
 
     if (uKind < 0.5) {
-      // Granulado: fall inside frame + damped subtle bounce
       float bounce = t > 0.44
         ? abs(sin((t - 0.44) * 6.5)) * exp(-(t - 0.44) * 5.2) * 0.075 * (0.7 + fract(seed * 11.7) * 0.6)
         : 0.0;
@@ -165,19 +247,9 @@ void main() {
       local.xy = vec2(local.x * cR - local.y * sR, local.x * sR + local.y * cR);
       norm.xy  = vec2(norm.x * cR - norm.y * sR, norm.x * sR + norm.y * cR);
     } else if (uKind < 1.5) {
-      // Pó: vertical pour + cone growth from base
-      if (fallH > 0.5) {
-        float streamT = fract(uAnimT * 1.65 + seed);
-        center.y = mix(0.62, 0.24, streamT);
-        center.x *= (0.3 + streamT * 0.7);
-        center.z *= (0.3 + streamT * 0.7);
-        alpha = (1.0 - smoothstep(0.55, 0.92, uAnimT)) * 0.75;
-      } else {
-        center.y *= ease;
-        local.y *= ease;
-      }
+      center.y *= ease;
+      local.y *= ease;
     } else {
-      // Pellet: cylinders falling inside frame with tumble rotation settling into heap
       center.y += fallH * (1.0 - ease);
       float spin = (fract(seed * 29.1) - 0.5) * 2.8 * (1.0 - ease);
       float cS = cos(spin);
@@ -190,10 +262,7 @@ void main() {
     alpha = 1.0 - outP;
     center.x += (fract(seed * 19.3) - 0.5) * 0.24 * outP;
     center.z += (fract(seed * 31.7) - 0.5) * 0.24 * outP;
-    center.y -= pow(outP, 1.6) * 0.28;
-    if (uKind > 0.5 && uKind < 1.5 && fallH > 0.5) alpha = 0.0;
-  } else {
-    if (uKind > 0.5 && uKind < 1.5 && fallH > 0.5) alpha = 0.0;
+    center.y -= pow(outP, 1.6) * 0.26;
   }
 
   vec3 wPos = center + local;
@@ -219,7 +288,12 @@ void main() {
   float sy = (y2 * fov) / pz - 0.17;
   float ndcZ = clamp(0.5 - z2 * 0.35, -0.95, 0.90);
 
-  vObjPos = aLocalPos * 14.0 + vec3(seed * 13.7, seed * 29.1, seed * 7.3);
+  // Per-piece unique object-local offset so adjacent chunks never repeat texture
+  float angObj = seed * 6.28318 * 3.1;
+  float cO = cos(angObj);
+  float sO = sin(angObj);
+  vec3 rotLocal = vec3(aLocalPos.x * cO - aLocalPos.z * sO, aLocalPos.y, aLocalPos.x * sO + aLocalPos.z * cO);
+  vObjPos = rotLocal * (uKind > 0.5 && uKind < 1.5 ? 8.5 : 14.0) + vec3(fract(seed * 13.7) * 31.0, fract(seed * 29.1) * 47.0, fract(seed * 7.3) * 19.0);
   vWorldNormal = normalize(vec3(nx1, ny2, nz2));
   vSeed = seed;
   vEdge = aEdge;
@@ -275,16 +349,28 @@ float fbm3(vec3 p) {
   return v;
 }
 
-float pore3D(vec3 p, float scale) {
-  vec3 q = p * scale;
-  vec3 cell = floor(q);
-  vec3 f = fract(q);
-  float h = hash31(cell);
-  if (h < 0.40) return 0.0;
-  vec3 c = vec3(0.25 + fract(h * 7.1) * 0.5, 0.25 + fract(h * 13.7) * 0.5, 0.25 + fract(h * 21.3) * 0.5);
-  float d = length(f - c);
-  float rad = 0.16 + fract(h * 31.1) * 0.22;
-  return smoothstep(rad, rad * 0.14, d);
+float stoneField3D(vec3 p, float kindVal, float seedVal, out float cavityOut, out float gritOut) {
+  if (kindVal > 0.5 && kindVal < 1.5) {
+    // Pó: ultra-fine sand/dust grain texture with subtle ripples, zero holes
+    float fineDust = vnoise3(p * 13.5) * 0.55 + vnoise3(p * 28.0) * 0.45;
+    float slopeGrain = fbm3(p * 4.5);
+    cavityOut = 0.0;
+    gritOut = fineDust;
+    return slopeGrain * 0.55 + fineDust * 0.45;
+  }
+
+  vec3 warp = vec3(vnoise3(p * 1.4), vnoise3(p * 1.4 + 13.1), vnoise3(p * 1.4 + 29.7)) * 0.35;
+  float mineral = fbm3(p * 2.1 + warp);
+  float fineGrit = vnoise3(p * 9.5) * 0.58 + vnoise3(p * 20.0) * 0.42;
+  float stria = pow(1.0 - abs(vnoise3(p * vec3(1.2, 5.2, 2.0) + warp * 0.5) * 2.0 - 1.0), 4.0);
+  float fissure = smoothstep(0.84, 0.96, 1.0 - abs(vnoise3(p * 1.9 + warp * 1.4) * 2.0 - 1.0));
+
+  float bigCav = smoothstep(0.77, 0.91, fbm3(p * 1.15 + vec3(seedVal * 5.0, 2.1, 8.3)));
+  float smCav  = smoothstep(0.81, 0.93, fbm3(p * 3.1 + vec3(4.1, 9.2, 1.7)));
+  cavityOut = clamp(bigCav * 0.78 + smCav * 0.45 + fissure * 0.58, 0.0, 1.0);
+  gritOut = fineGrit;
+
+  return mineral * 0.48 + fineGrit * 0.24 - stria * 0.16 - fissure * 0.40 - bigCav * 0.56 - smCav * 0.28;
 }
 
 void main() {
@@ -293,59 +379,162 @@ void main() {
   vec3 N = normalize(vWorldNormal);
   vec3 p = vObjPos;
 
-  // Object-local micropores & matte surface grit (plus extrusion streaks on pellets)
-  float poreScaleA = uKind > 0.5 && uKind < 1.5 ? 6.5 : 2.6;
-  float poreScaleB = uKind > 0.5 && uKind < 1.5 ? 14.0 : 6.0;
-  float p1 = pore3D(p, poreScaleA);
-  float p2 = pore3D(p + vec3(4.3, 1.9, 7.1), poreScaleB);
-  float poreMask = clamp(p1 * 0.82 + p2 * 0.56, 0.0, 1.0);
+  float eps = 0.048;
+  float cavC, cavX, cavY, gritC, unusedG;
+  float hC = stoneField3D(p, uKind, vSeed, cavC, gritC);
+  float hX = stoneField3D(p + vec3(eps, 0.0, 0.0), uKind, vSeed, cavX, unusedG);
+  float hY = stoneField3D(p + vec3(0.0, eps, 0.0), uKind, vSeed, cavY, unusedG);
 
-  float grit = fbm3(p * (uKind > 0.5 && uKind < 1.5 ? 5.8 : 2.2));
-  float micro = vnoise3(p * 11.5);
   float extrusionStreak = uKind > 1.5 ? vnoise3(vec3(p.x * 0.45, p.y * 24.0, p.z * 24.0)) : 0.5;
+  float bumpGain = uKind > 0.5 && uKind < 1.5 ? 0.85 : 1.55;
+  N = normalize(N + vec3((hC - hX) * bumpGain, (hC - hY) * bumpGain, (gritC - 0.5) * 0.24));
 
-  float eps = 0.055;
-  float gx = fbm3((p + vec3(eps, 0.0, 0.0)) * 2.6) - pore3D(p + vec3(eps, 0.0, 0.0), 3.4) * 0.65;
-  float gy = fbm3((p + vec3(0.0, eps, 0.0)) * 2.6) - pore3D(p + vec3(0.0, eps, 0.0), 3.4) * 0.65;
-  float gc = fbm3(p * 2.6) - pore3D(p, 3.4) * 0.65;
-  N = normalize(N + vec3((gc - gx) * 1.45, (gc - gy) * 1.45, (micro - 0.5) * 0.26));
-
-  // Lateral studio key light, soft fill & crisp contour rim highlight
-  vec3 keyDir = normalize(vec3(-0.78, 0.46, 0.42));
-  vec3 fillDir = normalize(vec3(0.62, 0.30, 0.72));
+  // Warm lateral product key light from left + subtle petrol-blue backdrop fill from right/back
+  vec3 keyDir = normalize(vec3(-0.82, 0.44, 0.36));
+  vec3 fillDir = normalize(vec3(0.64, 0.28, -0.58));
   float diffKey = max(dot(N, keyDir), 0.0);
   float diffFill = max(dot(N, fillDir), 0.0);
 
-  // Granulado (uKind < 0.5): lighter medium-dark graphite (#3A4046) with wider per-grain variation;
-  // Po and Pellet (uKind >= 0.5): unchanged palette
   float toneVar = uKind < 0.5
     ? 0.74 + fract(vSeed * 17.3) * 0.50
     : 0.84 + fract(vSeed * 17.3) * 0.32;
-  vec3 baseDark = uKind < 0.5 ? vec3(0.110, 0.125, 0.140) : vec3(0.068, 0.078, 0.088);
-  vec3 midChar  = (uKind < 0.5 ? vec3(0.227, 0.251, 0.275) : vec3(0.145, 0.162, 0.178)) * toneVar;
-  vec3 highChar = (uKind < 0.5 ? vec3(0.380, 0.410, 0.440) : vec3(0.285, 0.308, 0.332)) * toneVar;
+  vec3 baseDark = uKind < 0.5 ? vec3(0.112, 0.126, 0.140) : vec3(0.072, 0.082, 0.092);
+  vec3 midChar  = (uKind < 0.5 ? vec3(0.228, 0.252, 0.276) : vec3(0.148, 0.165, 0.182)) * toneVar;
+  vec3 highChar = (uKind < 0.5 ? vec3(0.382, 0.408, 0.436) : vec3(0.285, 0.308, 0.332)) * toneVar;
 
-  vec3 col = baseDark + midChar * (0.28 + diffKey * 0.85) + highChar * pow(diffKey, 1.55) * 0.44;
-  col += vec3(0.052, 0.060, 0.070) * diffFill * (uKind < 0.5 ? 0.52 : 0.40);
+  // Warm lateral key tint & cool petrol-blue fill tint
+  vec3 warmTint = vec3(1.06, 1.01, 0.94);
+  vec3 coolFill = vec3(0.55, 0.78, 0.86);
+
+  vec3 col = baseDark + midChar * (0.28 + diffKey * 0.85) * warmTint + highChar * pow(diffKey, 1.55) * 0.44 * warmTint;
+  col += vec3(0.068, 0.082, 0.094) * coolFill * diffFill * 0.46;
+
+  // Matte micro-glints on lit stone faces (Granulado & Pellet)
+  if (uKind < 0.5 || uKind > 1.5) {
+    vec3 halfDir = normalize(keyDir + vec3(0.0, 0.0, 1.0));
+    float microGlint = pow(max(dot(N, halfDir), 0.0), 26.0) * (0.14 + 0.12 * gritC);
+    col += vec3(0.22, 0.225, 0.22) * warmTint * microGlint;
+  }
 
   float fresnel = pow(1.0 - max(N.z, 0.0), 2.0);
-  float rimGain = uKind < 0.5 ? 0.145 : 0.095;
+  float rimGain = uKind < 0.5 ? 0.145 : (uKind > 1.5 ? 0.10 : 0.055);
   col += vec3(rimGain, rimGain * 1.12, rimGain * 1.24) * fresnel * (0.25 + 0.75 * diffKey) * (0.45 + 0.55 * vEdge);
 
-  col *= mix(0.76, 1.16, grit * 0.62 + micro * 0.38);
+  col *= mix(0.78, 1.15, gritC * 0.65 + (uKind > 0.5 && uKind < 1.5 ? 0.22 : 0.0));
   if (uKind > 1.5) {
     col *= mix(0.84, 1.14, extrusionStreak);
   }
-  col *= (1.0 - poreMask * (uKind > 0.5 && uKind < 1.5 ? 0.42 : 0.72));
+  col *= (1.0 - cavC * (uKind < 0.5 ? 0.66 : 0.48));
 
-  // Inter-piece contact occlusion & floor base shadow
-  float groundAO = smoothstep(0.0, 0.11, vHeight);
+  // Contact occlusion where pile touches stone bench
+  float groundAO = smoothstep(0.0, 0.09, vHeight);
   float innerAO = smoothstep(0.06, 0.46, vRadial + vHeight * 0.9);
-  float aoFloor = uKind < 0.5 ? 0.72 : 0.66;
-  float aoInner = uKind < 0.5 ? 0.78 : 0.74;
-  col *= mix(aoFloor, 1.0, groundAO) * mix(aoInner, 1.0, innerAO);
+  col *= mix(uKind > 0.5 && uKind < 1.5 ? 0.78 : 0.72, 1.0, groundAO) * mix(0.80, 1.0, innerAO);
 
   gl_FragColor = vec4(col, vAlpha);
+}
+`;
+
+// Dedicated irregular-shape dust shader for Pó (strictly non-square, grounded on y = 0 bench)
+const DUST_3D_VERT = `
+precision highp float;
+attribute vec3 aCenter;
+attribute vec2 aQuadUv;
+attribute vec3 aProps; // x=size, y=seed, z=streamFlag (0=bench dust, 1=pour stream)
+uniform float uAspect;
+uniform float uYaw;
+uniform float uPitch;
+uniform float uAnimT;
+uniform float uMode; // 0=rest, 1=in, -1=out
+varying vec2 vQuadUv;
+varying float vSeed;
+varying float vAlpha;
+
+void main() {
+  float sz = aProps.x;
+  float seed = aProps.y;
+  float isStream = aProps.z;
+
+  vec3 c = aCenter;
+  float alpha = 1.0;
+
+  if (uMode > 0.5) {
+    if (isStream > 0.5) {
+      float streamT = fract(uAnimT * 1.65 + seed);
+      c.y = mix(0.62, 0.22, streamT);
+      c.x *= (0.3 + streamT * 0.7);
+      c.z *= (0.3 + streamT * 0.7);
+      alpha = (1.0 - smoothstep(0.55, 0.92, uAnimT)) * 0.72;
+    } else {
+      float delay = 0.18 + fract(seed * 13.7) * 0.45;
+      float t = clamp((uAnimT - delay) / 0.45, 0.0, 1.0);
+      alpha = t * (0.45 + fract(seed * 7.1) * 0.45);
+    }
+  } else if (uMode < -0.5) {
+    if (isStream > 0.5) {
+      alpha = 0.0;
+    } else {
+      float outP = clamp(uAnimT * 1.35, 0.0, 1.0);
+      alpha = (1.0 - outP) * (0.45 + fract(seed * 7.1) * 0.45);
+      c.x += (fract(seed * 19.3) - 0.5) * 0.18 * outP;
+      c.z += (fract(seed * 31.7) - 0.5) * 0.18 * outP;
+    }
+  } else {
+    if (isStream > 0.5) alpha = 0.0;
+    else alpha = 0.48 + fract(seed * 7.1) * 0.44;
+  }
+
+  // Bench dust lies flat on the stone tabletop (y = 0.002); stream dust faces camera
+  vec3 wPos = isStream > 0.5
+    ? c
+    : vec3(c.x + aQuadUv.x * sz, 0.002, c.z + aQuadUv.y * sz);
+
+  float cY = cos(uYaw);
+  float sY = sin(uYaw);
+  float cP = cos(uPitch);
+  float sP = sin(uPitch);
+
+  float x1 = wPos.x * cY - wPos.z * sY;
+  float z1 = wPos.x * sY + wPos.z * cY;
+  float y2 = wPos.y * cP - z1 * sP;
+  float z2 = wPos.y * sP + z1 * cP;
+
+  float camDist = 1.98;
+  float fov = 2.45;
+  float pz = max(0.35, camDist - z2);
+  float sx = (x1 * fov) / (pz * uAspect);
+  float sy = (y2 * fov) / pz - 0.17;
+  if (isStream > 0.5) {
+    sx += (aQuadUv.x * sz * fov) / (pz * uAspect);
+    sy += (aQuadUv.y * sz * fov) / pz;
+  }
+  float ndcZ = clamp(0.5 - z2 * 0.35, -0.95, 0.90);
+
+  vQuadUv = aQuadUv;
+  vSeed = seed;
+  vAlpha = alpha;
+  gl_Position = vec4(sx, sy, ndcZ, 1.0);
+}
+`;
+
+const DUST_3D_FRAG = `
+precision highp float;
+varying vec2 vQuadUv;
+varying float vSeed;
+varying float vAlpha;
+void main() {
+  if (vAlpha <= 0.02) discard;
+  float ang = atan(vQuadUv.y, vQuadUv.x);
+  float lobe = 0.68
+    + 0.16 * cos(ang * 2.0 + vSeed * 6.28318)
+    + 0.11 * sin(ang * 3.0 - vSeed * 9.42)
+    + 0.06 * cos(ang * 4.0 + vSeed * 15.7);
+  float d = length(vQuadUv) / lobe;
+  if (d >= 1.0) discard;
+
+  float edgeSoft = smoothstep(1.0, 0.45, d);
+  float shade = 0.10 + fract(vSeed * 19.7) * 0.07;
+  gl_FragColor = vec4(shade, shade * 1.08, shade * 1.15, vAlpha * edgeSoft);
 }
 `;
 
@@ -369,14 +558,16 @@ function pushTri(arr, c, p0, p1, p2, n0, n1, n2, anim, e0, e1, e2) {
 }
 
 function pushShadowDisc(arr, center, radius, anim) {
-  const r = Math.min(0.095, radius * 1.35);
+  const r = Math.min(0.11, radius * 1.48);
   const c = center;
-  const tris = [
-    [-r, -r], [r, -r], [r, r],
-    [-r, -r], [r, r], [-r, r],
+  const corners = [
+    [-1, -1], [1, -1], [1, 1],
+    [-1, -1], [1, 1], [-1, 1],
   ];
   for (let i = 0; i < 6; i++) {
-    arr.push(c[0], c[1], c[2], tris[i][0], 0, tris[i][1], anim[0], anim[1], anim[2]);
+    const u = corners[i][0];
+    const v = corners[i][1];
+    arr.push(c[0], c[1], c[2], u * r, 0, v * r, u, v, anim[0], anim[1], anim[2]);
   }
 }
 
@@ -415,7 +606,6 @@ function createSubdividedIcosphere() {
     return idx;
   };
 
-  // 1 subdivision -> 42 vertices, 80 triangles per grain (no large flat faces)
   const faces = [];
   for (const [i0, i1, i2] of baseTris) {
     const a = midpoint(i0, i1);
@@ -432,28 +622,25 @@ function buildGranulado3D() {
   const shadows = [];
   const { verts: icoDirs, faces } = createSubdividedIcosphere();
 
-  // 1) Compact inner core (prevents studio background leaking through central crevices)
   const items = [];
   const coreRings = [
-    { rad: 0.0, count: 1, yBase: 0.14, sz: 0.092 },
-    { rad: 0.14, count: 6, yBase: 0.10, sz: 0.085 },
-    { rad: 0.28, count: 10, yBase: 0.06, sz: 0.078 },
+    { rad: 0.0, count: 1, yBase: 0.13, sz: 0.090 },
+    { rad: 0.14, count: 6, yBase: 0.095, sz: 0.084 },
+    { rad: 0.28, count: 10, yBase: 0.055, sz: 0.078 },
   ];
   for (const ring of coreRings) {
     for (let k = 0; k < ring.count; k++) {
       const a = (k / ring.count) * Math.PI * 2 + rng() * 0.4;
       items.push({
         x: Math.cos(a) * ring.rad,
-        y: ring.yBase + rng() * 0.03,
+        y: ring.yBase + rng() * 0.025,
         z: Math.sin(a) * ring.rad,
         size: ring.sz * (0.9 + rng() * 0.18),
-        loose: false,
+        grounded: false,
       });
     }
   }
 
-  // 2) ~275 slightly smaller, more numerous grains in a lower, wider, more open mound
-  //    so individual grain silhouettes & contours stand out clearly across the center
   for (let i = 0; i < 275; i++) {
     const u = Math.pow(rng(), 0.56);
     const theta = rng() * Math.PI * 2;
@@ -462,31 +649,25 @@ function buildGranulado3D() {
     const z = Math.sin(theta) * radXZ;
     const domeH = 0.34 * Math.pow(Math.max(0, 1 - Math.pow(radXZ / 0.68, 1.55)), 0.88);
     const size = 0.036 + rng() * 0.026;
-    const y = Math.max(size * 0.44, (0.34 + rng() * 0.66) * domeH);
-    items.push({ x, y, z, size, loose: false });
+    const rawY = (0.28 + rng() * 0.72) * domeH;
+    items.push({ x, y: rawY, z, size, grounded: rawY < size * 0.95 || radXZ > 0.54 });
   }
 
-  // 3) ~18 loose granules resting around the base perimeter
   for (let i = 0; i < 18; i++) {
     const theta = rng() * Math.PI * 2;
-    const radXZ = 0.66 + rng() * 0.14;
+    const radXZ = 0.66 + rng() * 0.13;
     const size = 0.028 + rng() * 0.022;
     items.push({
       x: Math.cos(theta) * radXZ,
-      y: size * 0.42,
+      y: 0,
       z: Math.sin(theta) * radXZ,
       size,
-      loose: true,
+      grounded: true,
     });
   }
 
   for (const it of items) {
     const seed = rng();
-    const delay = Math.min(0.48, (it.y / 0.36) * 0.36 + rng() * 0.12);
-    const fallH = 0.28 + rng() * 0.18;
-    const anim = [delay, fallH, seed];
-    const center = [it.x, it.y, it.z];
-
     const rx = it.size * (0.80 + rng() * 0.42);
     const ry = it.size * (0.72 + rng() * 0.38);
     const rz = it.size * (0.80 + rng() * 0.42);
@@ -495,7 +676,6 @@ function buildGranulado3D() {
     const cy = Math.cos(ay), sy = Math.sin(ay);
     const cx = Math.cos(ax), sx = Math.sin(ax);
 
-    // Per-grain multi-harmonic broken rock deformation + two cleaved planes
     const c1 = [rng() - 0.5, rng() - 0.5, rng() - 0.5];
     const c1l = Math.hypot(c1[0], c1[1], c1[2]) || 1;
     c1[0] /= c1l; c1[1] /= c1l; c1[2] /= c1l;
@@ -505,6 +685,7 @@ function buildGranulado3D() {
     const ph1 = rng() * Math.PI * 2;
     const ph2 = rng() * Math.PI * 2;
 
+    let minY = Infinity;
     const pts = icoDirs.map(([dx, dy, dz]) => {
       let m =
         0.92 +
@@ -513,8 +694,8 @@ function buildGranulado3D() {
         (rng() - 0.5) * 0.11;
       const dot1 = dx * c1[0] + dy * c1[1] + dz * c1[2];
       const dot2 = dx * c2[0] + dy * c2[1] + dz * c2[2];
-      if (dot1 > 0.42) m *= 1.0 - (dot1 - 0.42) * 0.44;
-      if (dot2 > 0.52) m *= 1.0 - (dot2 - 0.52) * 0.38;
+      if (dot1 > 0.40) m *= 1.0 - (dot1 - 0.40) * 0.48;
+      if (dot2 > 0.50) m *= 1.0 - (dot2 - 0.50) * 0.42;
 
       const vx = dx * m * rx;
       const vy = dy * m * ry;
@@ -523,8 +704,16 @@ function buildGranulado3D() {
       const z1 = vy * sx + vz * cx;
       const x2 = vx * cy - z1 * sy;
       const z2 = vx * sy + z1 * cy;
+      if (y1 < minY) minY = y1;
       return [x2, y1, z2];
     });
+
+    // Snap base & loose grains strictly onto the stone workbench (y = 0) so nothing floats
+    const centerY = it.grounded ? -minY + 0.001 : Math.max(-minY + 0.001, it.y);
+    const delay = Math.min(0.48, (centerY / 0.36) * 0.36 + rng() * 0.12);
+    const fallH = 0.28 + rng() * 0.18;
+    const anim = [delay, fallH, seed];
+    const center = [it.x, centerY, it.z];
 
     const radialNorms = pts.map(([px, py, pz]) => {
       const l = Math.hypot(px, py, pz) || 1;
@@ -539,8 +728,6 @@ function buildGranulado3D() {
       let nx = uy * vz - uz * vy;
       let ny = uz * vx - ux * vz;
       let nz = ux * vy - uy * vx;
-
-      // Guarantee outward-pointing face normal relative to grain center
       const mx = (p0[0] + p1[0] + p2[0]) / 3;
       const my = (p0[1] + p1[1] + p2[1]) / 3;
       const mz = (p0[2] + p1[2] + p2[2]) / 3;
@@ -551,67 +738,66 @@ function buildGranulado3D() {
       nx /= len; ny /= len; nz /= len;
 
       const blendN = (rn) => {
-        const bx = nx * 0.72 + rn[0] * 0.28;
-        const by = ny * 0.72 + rn[1] * 0.28;
-        const bz = nz * 0.72 + rn[2] * 0.28;
+        const bx = nx * 0.76 + rn[0] * 0.24;
+        const by = ny * 0.76 + rn[1] * 0.24;
+        const bz = nz * 0.76 + rn[2] * 0.24;
         const bl = Math.hypot(bx, by, bz) || 1;
         return [bx / bl, by / bl, bz / bl];
       };
 
-      pushTri(
-        verts,
-        center,
-        p0,
-        p1,
-        p2,
-        blendN(radialNorms[i0]),
-        blendN(radialNorms[i1]),
-        blendN(radialNorms[i2]),
-        anim,
-        0.92,
-        0.92,
-        0.92
-      );
+      pushTri(verts, center, p0, p1, p2, blendN(radialNorms[i0]), blendN(radialNorms[i1]), blendN(radialNorms[i2]), anim, 0.92, 0.92, 0.92);
     }
 
-    if (it.loose || it.y < 0.12) {
+    if (it.grounded || centerY < 0.10) {
       pushShadowDisc(shadows, center, it.size, anim);
     }
   }
 
-  return { vertices: new Float32Array(verts), shadows: new Float32Array(shadows) };
+  return { vertices: new Float32Array(verts), shadows: new Float32Array(shadows), dust: null };
 }
 
 function buildPo3D() {
   const rng = mulberry32(62002);
   const verts = [];
   const shadows = [];
+  const dustVerts = [];
 
-  // Conical powder mound matched to the same macro scale (~80% frame width)
-  const rings = 18;
-  const segs = 44;
+  // High-subdivision conical powder pile (34 rings x 72 radial segments) with gentle undulations & furrows
+  const rings = 34;
+  const segs = 72;
   const maxR = 0.66;
   const coneH = 0.48;
   const seedCone = 0.413;
   const animCone = [0.02, 0.0, seedCone];
 
-  const baseJitter = Array.from({ length: segs }, (_, s) => {
-    const a = (s / segs) * Math.PI * 2;
-    return 1.0 + 0.08 * Math.sin(a * 3 + 0.5) + 0.05 * Math.cos(a * 5 - 1.1) + (rng() - 0.5) * 0.04;
-  });
+  const baseRadiusFactor = (a) =>
+    1.0 +
+    0.095 * Math.sin(a * 2 + 0.7) +
+    0.068 * Math.cos(a * 3 - 0.9) +
+    0.045 * Math.sin(a * 5 + 1.8) +
+    0.026 * Math.cos(a * 7 - 0.4);
 
   const grid = [];
   for (let r = 0; r <= rings; r++) {
-    const u = r / rings;
+    const u = r / rings; // 0 = apex, 1 = irregular perimeter meeting stone bench
     const row = [];
     for (let s = 0; s < segs; s++) {
       const a = (s / segs) * Math.PI * 2;
-      const rad = u * maxR * baseJitter[s];
-      const slopeNoise = u > 0.06 && u < 0.96 ? (rng() - 0.5) * 0.012 : 0;
+      const rad = u * maxR * baseRadiusFactor(a);
       const x = Math.cos(a) * rad;
       const z = Math.sin(a) * rad;
-      const y = coneH * Math.pow(1 - u, 1.06) + slopeNoise;
-      row.push([x, Math.max(0.0, y), z]);
+
+      // Subtle vertical gravity furrows & organic surface undulations on the slope
+      const env = Math.sin(u * Math.PI);
+      const furrow =
+        (Math.sin(a * 11 + Math.sin(u * 4.2) * 1.4) * 0.0055 +
+          Math.cos(a * 17 - u * 5.0) * 0.0032) *
+        env;
+      // Gently flare and flatten slope into bench at the base (no hard polygonal edge)
+      const baseEase = 1 - u;
+      const rawY = coneH * Math.pow(baseEase, 1.18) * (1 - 0.12 * Math.exp(-baseEase * 12));
+      const y = Math.max(0.0, rawY + furrow);
+      row.push([x, y, z]);
     }
     grid.push(row);
   }
@@ -619,71 +805,89 @@ function buildPo3D() {
   for (let r = 0; r < rings; r++) {
     for (let s = 0; s < segs; s++) {
       const sn = (s + 1) % segs;
+      const sp = (s + segs - 1) % segs;
+      const rPrev = Math.max(0, r - 1);
+      const rNext = Math.min(rings, r + 1);
+
+      const calcVertexNormal = (ri, si) => {
+        const s0 = (si + segs - 1) % segs;
+        const s1 = (si + 1) % segs;
+        const r0 = Math.max(0, ri - 1);
+        const r1 = Math.min(rings, ri + 1);
+        const pa = grid[ri][s0];
+        const pb = grid[ri][s1];
+        const pc = grid[r0][si];
+        const pd = grid[r1][si];
+        const tx = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
+        const tr = [pd[0] - pc[0], pd[1] - pc[1], pd[2] - pc[2]];
+        let nx = tr[1] * tx[2] - tr[2] * tx[1];
+        let ny = tr[2] * tx[0] - tr[0] * tx[2];
+        let nz = tr[0] * tx[1] - tr[1] * tx[0];
+        if (ny < 0) {
+          nx = -nx; ny = -ny; nz = -nz;
+        }
+        const l = Math.hypot(nx, ny, nz) || 1;
+        return [nx / l, ny / l, nz / l];
+      };
+
       const p00 = grid[r][s];
       const p01 = grid[r][sn];
       const p10 = grid[r + 1][s];
       const p11 = grid[r + 1][sn];
 
-      const calcN = (p) => {
-        const horiz = Math.hypot(p[0], p[2]) || 1;
-        return [(p[0] / horiz) * 0.58, 0.81, (p[2] / horiz) * 0.58];
-      };
-      const n00 = calcN(p00), n01 = calcN(p01), n10 = calcN(p10), n11 = calcN(p11);
+      const n00 = calcVertexNormal(r, s);
+      const n01 = calcVertexNormal(r, sn);
+      const n10 = calcVertexNormal(r + 1, s);
+      const n11 = calcVertexNormal(r + 1, sn);
 
       pushTri(verts, [0, 0, 0], p00, p10, p11, n00, n10, n11, animCone, 0.3, 0.6, 0.6);
       pushTri(verts, [0, 0, 0], p00, p11, p01, n00, n11, n01, animCone, 0.3, 0.6, 0.3);
     }
   }
 
-  const tinyBoxDirs = [
-    [0, 1, 0], [1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1], [0, -1, 0],
+  // Dedicated irregular fine dust particles strictly OUTSIDE the cone base on the stone bench (no ring, no squares)
+  const dustCorners = [
+    [-1, -1], [1, -1], [1, 1],
+    [-1, -1], [1, 1], [-1, 1],
   ];
-  const tinyFaces = [
-    [0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 1],
-    [5, 2, 1], [5, 3, 2], [5, 4, 3], [5, 1, 4],
-  ];
-
-  for (let i = 0; i < 320; i++) {
-    const a = rng() * Math.PI * 2;
-    const u = 0.78 + Math.pow(rng(), 0.75) * 0.42;
-    const rad = maxR * u;
-    const x = Math.cos(a) * rad;
-    const z = Math.sin(a) * rad;
-    const onCone = u < 1.0;
-    const y = onCone ? coneH * Math.pow(1 - u, 1.06) + 0.004 : 0.004;
-    const sz = 0.005 + rng() * (onCone ? 0.006 : 0.009);
-    const seed = rng();
-    const anim = [0.22 + rng() * 0.32, 0.25, seed];
-    const center = [x, y, z];
-
-    for (let f = 0; f < tinyFaces.length; f++) {
-      const [i0, i1, i2] = tinyFaces[f];
-      const p0 = tinyBoxDirs[i0].map((v) => v * sz);
-      const p1 = tinyBoxDirs[i1].map((v) => v * sz);
-      const p2 = tinyBoxDirs[i2].map((v) => v * sz);
-      const n = [0, 0.9, 0.42];
-      pushTri(verts, center, p0, p1, p2, n, n, n, anim, 0.5, 0.5, 0.5);
+  const pushDustQuad = (cx, cy, cz, sz, seed, streamFlag) => {
+    for (let k = 0; k < 6; k++) {
+      dustVerts.push(cx, cy, cz, dustCorners[k][0], dustCorners[k][1], sz, seed, streamFlag);
     }
+  };
+
+  for (let i = 0; i < 900; i++) {
+    const a = rng() * Math.PI * 2;
+    const edgeR = maxR * baseRadiusFactor(a);
+    // Concentrate heavily right outside base perimeter, thinning randomly in asymmetric gusts (never a ring)
+    const gustReach = 0.22 + 0.16 * Math.sin(a * 2.1 + 0.9) + 0.08 * Math.cos(a * 3.4 - 0.5);
+    const distOut = Math.pow(rng(), 2.2) * gustReach;
+    const rad = edgeR * (1.005 + distOut * 0.65);
+    if (rad < edgeR * 1.002) continue;
+
+    const x = Math.cos(a) * rad + (rng() - 0.5) * 0.025;
+    const z = Math.sin(a) * rad + (rng() - 0.5) * 0.025;
+    const actualR = Math.hypot(x, z);
+    const actualA = Math.atan2(z, x);
+    if (actualR <= maxR * baseRadiusFactor(actualA) * 0.995) continue;
+
+    const sz = 0.0022 + Math.pow(rng(), 2.4) * 0.0068;
+    pushDustQuad(x, 0.002, z, sz, rng(), 0.0);
   }
 
-  for (let i = 0; i < 120; i++) {
+  // Pouring stream particles visible ONLY during 700ms entrance transition
+  for (let i = 0; i < 110; i++) {
     const a = rng() * Math.PI * 2;
-    const rad = rng() * 0.05;
-    const sz = 0.005 + rng() * 0.006;
-    const seed = rng();
-    const anim = [0.0, 1.0, seed];
-    const center = [Math.cos(a) * rad, 0.48, Math.sin(a) * rad];
-    for (let f = 0; f < tinyFaces.length; f++) {
-      const [i0, i1, i2] = tinyFaces[f];
-      const p0 = tinyBoxDirs[i0].map((v) => v * sz);
-      const p1 = tinyBoxDirs[i1].map((v) => v * sz);
-      const p2 = tinyBoxDirs[i2].map((v) => v * sz);
-      const n = [0, 0.7, 0.7];
-      pushTri(verts, center, p0, p1, p2, n, n, n, anim, 0.5, 0.5, 0.5);
-    }
+    const rad = rng() * 0.04;
+    const sz = 0.003 + rng() * 0.0045;
+    pushDustQuad(Math.cos(a) * rad, 0.45, Math.sin(a) * rad, sz, rng(), 1.0);
   }
 
-  return { vertices: new Float32Array(verts), shadows: new Float32Array(shadows) };
+  return {
+    vertices: new Float32Array(verts),
+    shadows: new Float32Array(shadows),
+    dust: new Float32Array(dustVerts),
+  };
 }
 
 function buildPellet3D() {
@@ -691,56 +895,48 @@ function buildPellet3D() {
   const verts = [];
   const shadows = [];
 
-  // Dense criss-crossed extruded cylinders (~3x bigger & thicker: length 2.1..2.8x diameter)
   const items = [];
-  // Inner solid core so zero empty gaps inside heap
   for (let i = 0; i < 30; i++) {
     const a = (i / 30) * Math.PI * 2 + rng() * 0.3;
     const radXZ = Math.pow(rng(), 0.7) * 0.36;
     items.push({
       x: Math.cos(a) * radXZ,
-      y: 0.07 + rng() * 0.14,
+      y: 0.065 + rng() * 0.13,
       z: Math.sin(a) * radXZ,
-      loose: false,
+      grounded: false,
     });
   }
 
-  for (let i = 0; i < 128; i++) {
+  for (let i = 0; i < 130; i++) {
     const u = Math.pow(rng(), 0.58);
     const theta = rng() * Math.PI * 2;
     const radXZ = u * 0.58;
     const x = Math.cos(theta) * radXZ;
     const z = Math.sin(theta) * radXZ;
-    const domeH = 0.42 * Math.pow(Math.max(0, 1 - Math.pow(radXZ / 0.62, 1.7)), 0.85);
-    const y = Math.max(0.032, (0.2 + rng() * 0.8) * domeH);
-    items.push({ x, y, z, loose: false });
+    const domeH = 0.41 * Math.pow(Math.max(0, 1 - Math.pow(radXZ / 0.62, 1.7)), 0.85);
+    const rawY = (0.18 + rng() * 0.82) * domeH;
+    items.push({ x, y: rawY, z, grounded: rawY < 0.055 || radXZ > 0.50 });
   }
 
-  // Few loose resting pellets along base (none floating)
   for (let i = 0; i < 12; i++) {
     const theta = rng() * Math.PI * 2;
-    const radXZ = 0.60 + rng() * 0.14;
+    const radXZ = 0.60 + rng() * 0.13;
     items.push({
       x: Math.cos(theta) * radXZ,
-      y: 0.028,
+      y: 0,
       z: Math.sin(theta) * radXZ,
-      loose: true,
+      grounded: true,
     });
   }
 
   const sides = 10;
   for (const it of items) {
     const seed = rng();
-    const delay = Math.min(0.48, (it.y / 0.44) * 0.36 + rng() * 0.12);
-    const fallH = 0.30 + rng() * 0.18;
-    const anim = [delay, fallH, seed];
-    const center = [it.x, it.y, it.z];
-
-    const cylRad = 0.024 + rng() * 0.011; // diameter 0.048..0.070
-    const halfLen = cylRad * (2.1 + rng() * 0.75); // length = 2.1..2.85 x diameter
+    const cylRad = 0.024 + rng() * 0.011;
+    const halfLen = cylRad * (2.1 + rng() * 0.75);
     const bev = cylRad * 0.18;
     const yaw = rng() * Math.PI * 2;
-    const pitch = it.loose ? (rng() - 0.5) * 0.14 : (rng() - 0.5) * 0.78;
+    const pitch = it.grounded ? (rng() - 0.5) * 0.14 : (rng() - 0.5) * 0.76;
     const cY = Math.cos(yaw), sY = Math.sin(yaw);
     const cP = Math.cos(pitch), sP = Math.sin(pitch);
 
@@ -750,7 +946,6 @@ function buildPellet3D() {
       return [vx * cY - z1 * sY, y1, vx * sY + z1 * cY];
     };
 
-    // 4-ring cylinder with rounded chamfer shoulders & slight irregular broken tip offsets
     const ringEndL = [];
     const ringBevL = [];
     const ringBevR = [];
@@ -758,6 +953,12 @@ function buildPellet3D() {
     const nBody = [];
     const nBevL = [];
     const nBevR = [];
+    let minY = Infinity;
+
+    const track = (v) => {
+      if (v[1] < minY) minY = v[1];
+      return v;
+    };
 
     for (let s = 0; s < sides; s++) {
       const a = (s / sides) * Math.PI * 2;
@@ -766,42 +967,46 @@ function buildPellet3D() {
       const chipL = (rng() - 0.5) * cylRad * 0.22;
       const chipR = (rng() - 0.5) * cylRad * 0.22;
 
-      ringEndL.push(rotVec(-halfLen + chipL, ca * cylRad * 0.80, sa * cylRad * 0.80));
-      ringBevL.push(rotVec(-halfLen + bev, ca * cylRad, sa * cylRad));
-      ringBevR.push(rotVec(halfLen - bev, ca * cylRad, sa * cylRad));
-      ringEndR.push(rotVec(halfLen + chipR, ca * cylRad * 0.80, sa * cylRad * 0.80));
+      ringEndL.push(track(rotVec(-halfLen + chipL, ca * cylRad * 0.80, sa * cylRad * 0.80)));
+      ringBevL.push(track(rotVec(-halfLen + bev, ca * cylRad, sa * cylRad)));
+      ringBevR.push(track(rotVec(halfLen - bev, ca * cylRad, sa * cylRad)));
+      ringEndR.push(track(rotVec(halfLen + chipR, ca * cylRad * 0.80, sa * cylRad * 0.80)));
 
       nBody.push(rotVec(0, ca, sa));
       nBevL.push(rotVec(-0.55, ca * 0.84, sa * 0.84));
       nBevR.push(rotVec(0.55, ca * 0.84, sa * 0.84));
     }
 
-    const capLCenter = rotVec(-halfLen, 0, 0);
-    const capRCenter = rotVec(halfLen, 0, 0);
+    const capLCenter = track(rotVec(-halfLen, 0, 0));
+    const capRCenter = track(rotVec(halfLen, 0, 0));
     const capLNorm = rotVec(-1, 0, 0);
     const capRNorm = rotVec(1, 0, 0);
 
+    // Snap base & loose pellets cleanly to the stone workbench (y = 0)
+    const centerY = it.grounded ? -minY + 0.001 : Math.max(-minY + 0.001, it.y);
+    const delay = Math.min(0.48, (centerY / 0.44) * 0.36 + rng() * 0.12);
+    const fallH = 0.28 + rng() * 0.18;
+    const anim = [delay, fallH, seed];
+    const center = [it.x, centerY, it.z];
+
     for (let s = 0; s < sides; s++) {
       const sn = (s + 1) % sides;
-      // Main cylindrical barrel
       pushTri(verts, center, ringBevL[s], ringBevR[s], ringBevR[sn], nBody[s], nBody[s], nBody[sn], anim, 0.35, 0.35, 0.35);
       pushTri(verts, center, ringBevL[s], ringBevR[sn], ringBevL[sn], nBody[s], nBody[sn], nBody[sn], anim, 0.35, 0.35, 0.35);
-      // Rounded beveled shoulders
       pushTri(verts, center, ringEndL[s], ringBevL[s], ringBevL[sn], nBevL[s], nBody[s], nBody[sn], anim, 0.9, 0.65, 0.65);
       pushTri(verts, center, ringEndL[s], ringBevL[sn], ringEndL[sn], nBevL[s], nBody[sn], nBevL[sn], anim, 0.9, 0.65, 0.9);
       pushTri(verts, center, ringBevR[s], ringEndR[s], ringEndR[sn], nBody[s], nBevR[s], nBevR[sn], anim, 0.65, 0.9, 0.9);
       pushTri(verts, center, ringBevR[s], ringEndR[sn], ringBevR[sn], nBody[s], nBevR[sn], nBody[sn], anim, 0.65, 0.9, 0.65);
-      // Slightly broken irregular flat cut end-faces
       pushTri(verts, center, capLCenter, ringEndL[sn], ringEndL[s], capLNorm, capLNorm, capLNorm, anim, 0.2, 1.0, 1.0);
       pushTri(verts, center, capRCenter, ringEndR[s], ringEndR[sn], capRNorm, capRNorm, capRNorm, anim, 0.2, 1.0, 1.0);
     }
 
-    if (it.loose || it.y < 0.12) {
+    if (it.grounded || centerY < 0.10) {
       pushShadowDisc(shadows, center, halfLen * 1.15, anim);
     }
   }
 
-  return { vertices: new Float32Array(verts), shadows: new Float32Array(shadows) };
+  return { vertices: new Float32Array(verts), shadows: new Float32Array(shadows), dust: null };
 }
 
 function compileShader(gl, type, src) {
@@ -874,6 +1079,8 @@ export class LinesShowcaseRenderer {
     this.studioLocs = {
       aPos: gl.getAttribLocation(this.studioProg, 'aPos'),
       uAspect: gl.getUniformLocation(this.studioProg, 'uAspect'),
+      uYaw: gl.getUniformLocation(this.studioProg, 'uYaw'),
+      uPitch: gl.getUniformLocation(this.studioProg, 'uPitch'),
       uCursor: gl.getUniformLocation(this.studioProg, 'uCursor'),
     };
 
@@ -881,6 +1088,7 @@ export class LinesShowcaseRenderer {
     this.shadowLocs = {
       aRestCenter: gl.getAttribLocation(this.shadowProg, 'aRestCenter'),
       aLocal: gl.getAttribLocation(this.shadowProg, 'aLocal'),
+      aQuadUv: gl.getAttribLocation(this.shadowProg, 'aQuadUv'),
       aAnim: gl.getAttribLocation(this.shadowProg, 'aAnim'),
       uAspect: gl.getUniformLocation(this.shadowProg, 'uAspect'),
       uYaw: gl.getUniformLocation(this.shadowProg, 'uYaw'),
@@ -904,6 +1112,18 @@ export class LinesShowcaseRenderer {
       uMode: gl.getUniformLocation(this.meshProg, 'uMode'),
       uKind: gl.getUniformLocation(this.meshProg, 'uKind'),
     };
+
+    this.dustProg = createProg(gl, DUST_3D_VERT, DUST_3D_FRAG);
+    this.dustLocs = {
+      aCenter: gl.getAttribLocation(this.dustProg, 'aCenter'),
+      aQuadUv: gl.getAttribLocation(this.dustProg, 'aQuadUv'),
+      aProps: gl.getAttribLocation(this.dustProg, 'aProps'),
+      uAspect: gl.getUniformLocation(this.dustProg, 'uAspect'),
+      uYaw: gl.getUniformLocation(this.dustProg, 'uYaw'),
+      uPitch: gl.getUniformLocation(this.dustProg, 'uPitch'),
+      uAnimT: gl.getUniformLocation(this.dustProg, 'uAnimT'),
+      uMode: gl.getUniformLocation(this.dustProg, 'uMode'),
+    };
   }
 
   uploadFormats() {
@@ -924,12 +1144,23 @@ export class LinesShowcaseRenderer {
       gl.bindBuffer(gl.ARRAY_BUFFER, sBuf);
       gl.bufferData(gl.ARRAY_BUFFER, entry.data.shadows, gl.STATIC_DRAW);
 
+      let dBuf = null;
+      let dCount = 0;
+      if (entry.data.dust && entry.data.dust.length > 0) {
+        dBuf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, dBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, entry.data.dust, gl.STATIC_DRAW);
+        dCount = entry.data.dust.length / 8;
+      }
+
       this.formatBuffers[key] = {
         kind: entry.kind,
         vBuf,
         vCount: entry.data.vertices.length / 13,
         sBuf,
-        sCount: entry.data.shadows.length / 9,
+        sCount: entry.data.shadows.length / 11,
+        dBuf,
+        dCount,
       };
     }
   }
@@ -945,11 +1176,13 @@ export class LinesShowcaseRenderer {
       gl.useProgram(this.shadowProg);
       gl.bindBuffer(gl.ARRAY_BUFFER, fb.sBuf);
       gl.enableVertexAttribArray(this.shadowLocs.aRestCenter);
-      gl.vertexAttribPointer(this.shadowLocs.aRestCenter, 3, gl.FLOAT, false, 9 * FSIZE, 0);
+      gl.vertexAttribPointer(this.shadowLocs.aRestCenter, 3, gl.FLOAT, false, 11 * FSIZE, 0);
       gl.enableVertexAttribArray(this.shadowLocs.aLocal);
-      gl.vertexAttribPointer(this.shadowLocs.aLocal, 3, gl.FLOAT, false, 9 * FSIZE, 3 * FSIZE);
+      gl.vertexAttribPointer(this.shadowLocs.aLocal, 3, gl.FLOAT, false, 11 * FSIZE, 3 * FSIZE);
+      gl.enableVertexAttribArray(this.shadowLocs.aQuadUv);
+      gl.vertexAttribPointer(this.shadowLocs.aQuadUv, 2, gl.FLOAT, false, 11 * FSIZE, 6 * FSIZE);
       gl.enableVertexAttribArray(this.shadowLocs.aAnim);
-      gl.vertexAttribPointer(this.shadowLocs.aAnim, 3, gl.FLOAT, false, 9 * FSIZE, 6 * FSIZE);
+      gl.vertexAttribPointer(this.shadowLocs.aAnim, 3, gl.FLOAT, false, 11 * FSIZE, 8 * FSIZE);
       gl.uniform1f(this.shadowLocs.uAspect, this.aspect);
       gl.uniform1f(this.shadowLocs.uYaw, yaw);
       gl.uniform1f(this.shadowLocs.uPitch, pitch);
@@ -959,6 +1192,7 @@ export class LinesShowcaseRenderer {
       gl.drawArrays(gl.TRIANGLES, 0, fb.sCount);
       gl.disableVertexAttribArray(this.shadowLocs.aRestCenter);
       gl.disableVertexAttribArray(this.shadowLocs.aLocal);
+      gl.disableVertexAttribArray(this.shadowLocs.aQuadUv);
       gl.disableVertexAttribArray(this.shadowLocs.aAnim);
     }
 
@@ -991,6 +1225,29 @@ export class LinesShowcaseRenderer {
       gl.disableVertexAttribArray(this.meshLocs.aEdge);
       gl.depthMask(true);
     }
+
+    if (fb.dCount > 0 && fb.dBuf) {
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthMask(false);
+      gl.useProgram(this.dustProg);
+      gl.bindBuffer(gl.ARRAY_BUFFER, fb.dBuf);
+      gl.enableVertexAttribArray(this.dustLocs.aCenter);
+      gl.vertexAttribPointer(this.dustLocs.aCenter, 3, gl.FLOAT, false, 8 * FSIZE, 0);
+      gl.enableVertexAttribArray(this.dustLocs.aQuadUv);
+      gl.vertexAttribPointer(this.dustLocs.aQuadUv, 2, gl.FLOAT, false, 8 * FSIZE, 3 * FSIZE);
+      gl.enableVertexAttribArray(this.dustLocs.aProps);
+      gl.vertexAttribPointer(this.dustLocs.aProps, 3, gl.FLOAT, false, 8 * FSIZE, 5 * FSIZE);
+      gl.uniform1f(this.dustLocs.uAspect, this.aspect);
+      gl.uniform1f(this.dustLocs.uYaw, yaw);
+      gl.uniform1f(this.dustLocs.uPitch, pitch);
+      gl.uniform1f(this.dustLocs.uAnimT, animT);
+      gl.uniform1f(this.dustLocs.uMode, mode);
+      gl.drawArrays(gl.TRIANGLES, 0, fb.dCount);
+      gl.disableVertexAttribArray(this.dustLocs.aCenter);
+      gl.disableVertexAttribArray(this.dustLocs.aQuadUv);
+      gl.disableVertexAttribArray(this.dustLocs.aProps);
+      gl.depthMask(true);
+    }
   }
 
   render({ timeSec, cursorX, cursorY, activeLine, prevLine, transElapsedMs, reducedMotion }) {
@@ -1001,9 +1258,11 @@ export class LinesShowcaseRenderer {
 
     if (!this.gl) {
       if (this.ctx2d) {
-        const g = this.ctx2d.createLinearGradient(0, 0, w, h);
-        g.addColorStop(0, '#F6F9FB');
-        g.addColorStop(1, '#DFE6EA');
+        const g = this.ctx2d.createLinearGradient(0, 0, 0, h);
+        g.addColorStop(0, '#35606C');
+        g.addColorStop(0.45, '#1F4450');
+        g.addColorStop(0.55, '#868C90');
+        g.addColorStop(1, '#656B70');
         this.ctx2d.fillStyle = g;
         this.ctx2d.fillRect(0, 0, w, h);
       }
@@ -1017,7 +1276,10 @@ export class LinesShowcaseRenderer {
       this.lastH = h;
     }
 
-    gl.clearColor(0.92, 0.94, 0.95, 1.0);
+    const yaw = reducedMotion ? 0.35 : timeSec * 0.14 + cursorX * 0.30;
+    const pitch = reducedMotion ? 0.44 : 0.43 + cursorY * 0.09;
+
+    gl.clearColor(0.122, 0.267, 0.314, 1.0);
     gl.clearDepth(1.0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
@@ -1027,12 +1289,11 @@ export class LinesShowcaseRenderer {
     gl.enableVertexAttribArray(this.studioLocs.aPos);
     gl.vertexAttribPointer(this.studioLocs.aPos, 2, gl.FLOAT, false, 0, 0);
     gl.uniform1f(this.studioLocs.uAspect, this.aspect);
+    gl.uniform1f(this.studioLocs.uYaw, yaw);
+    gl.uniform1f(this.studioLocs.uPitch, pitch);
     gl.uniform2f(this.studioLocs.uCursor, cursorX, cursorY);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.disableVertexAttribArray(this.studioLocs.aPos);
-
-    const yaw = reducedMotion ? 0.35 : timeSec * 0.14 + cursorX * 0.30;
-    const pitch = reducedMotion ? 0.44 : 0.43 + cursorY * 0.09;
 
     if (reducedMotion || transElapsedMs >= 700 || !prevLine || prevLine === activeLine) {
       this.drawFormat(activeLine, 1.0, 0.0, yaw, pitch);
@@ -1059,11 +1320,13 @@ export class LinesShowcaseRenderer {
     if (this.studioProg) gl.deleteProgram(this.studioProg);
     if (this.shadowProg) gl.deleteProgram(this.shadowProg);
     if (this.meshProg) gl.deleteProgram(this.meshProg);
+    if (this.dustProg) gl.deleteProgram(this.dustProg);
     if (this.studioQuad) gl.deleteBuffer(this.studioQuad);
     if (this.formatBuffers) {
       for (const fb of Object.values(this.formatBuffers)) {
         gl.deleteBuffer(fb.vBuf);
         gl.deleteBuffer(fb.sBuf);
+        if (fb.dBuf) gl.deleteBuffer(fb.dBuf);
       }
     }
   }

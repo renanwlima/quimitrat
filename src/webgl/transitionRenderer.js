@@ -133,70 +133,52 @@ float fbm(vec2 p) {
   return v;
 }
 
-float finePore(vec2 p, float scale) {
-  vec2 q = p * scale;
-  vec2 cell = floor(q);
-  vec2 f = fract(q);
-  float h1 = hash21(cell + 19.3);
-  float h2 = hash21(cell + 83.7);
-  if (h1 < 0.36) return 0.0;
-  vec2 center = vec2(0.22 + h2 * 0.56, 0.22 + fract(h1 * 9.7) * 0.56);
-  vec2 dVec = f - center;
-  float ang = h1 * 6.28318;
-  float c = cos(ang);
-  float s = sin(ang);
-  vec2 rotD = vec2(dVec.x * c - dVec.y * s, dVec.x * s + dVec.y * c);
-  float d = length(rotD / vec2(0.75 + h2 * 0.46, 1.15 - h2 * 0.35));
-  float rad = 0.14 + fract(h1 * 23.1) * 0.22;
-  return smoothstep(rad, rad * 0.10, d);
-}
+float crushedStoneHeight(vec2 p, float grainSeed, out float cavitiesOut, out float gritOut) {
+  vec2 warp = vec2(vnoise(p * 1.45 + 3.1), vnoise(p * 1.45 + vec2(19.3, 7.7))) * 0.36;
+  float mineral = fbm(p * 2.1 + warp);
+  float fineGrit = vnoise(p * 10.5) * 0.58 + vnoise(p * 22.0) * 0.42;
 
-float poreField(vec2 p) {
-  float p1 = finePore(p, 2.2);
-  float p2 = finePore(p + vec2(7.1, 3.4), 4.8);
-  float p3 = finePore(p + vec2(2.3, 11.8), 9.4);
-  float p4 = finePore(p + vec2(13.7, 5.1), 16.5);
-  return clamp(p1 * 0.85 + p2 * 0.70 + p3 * 0.54 + p4 * 0.44, 0.0, 1.0);
-}
+  // Crisp fracture striations and thin irregular fissures (no round sponge holes)
+  float striaA = pow(1.0 - abs(vnoise(p * vec2(1.3, 6.2) + warp * 0.5) * 2.0 - 1.0), 4.2);
+  float fissure = smoothstep(0.84, 0.96, 1.0 - abs(vnoise(p * 1.85 + warp * 1.6) * 2.0 - 1.0));
 
-float surfaceHeight(vec2 p, float poreVal) {
-  float macroFrac = fbm(p * 1.45);
-  float ridge = 1.0 - abs(vnoise(p * 2.4) * 2.0 - 1.0);
-  float roughGrit = fbm(p * 4.6);
-  float microGrit = vnoise(p * 11.0);
-  float rockH = macroFrac * 0.45 + ridge * 0.25 + roughGrit * 0.20 + microGrit * 0.10;
-  return rockH - poreVal * 0.78;
+  // Sparse irregular cavities of widely varying sizes (large chip vs small pit)
+  float largeChip = smoothstep(0.76, 0.91, fbm(p * 1.15 + vec2(11.3, 4.7) + grainSeed * 5.0));
+  float smallChip = smoothstep(0.80, 0.93, fbm(p * 3.4 + vec2(3.7, 17.9)));
+  cavitiesOut = clamp(largeChip * 0.85 + smallChip * 0.55 + fissure * 0.65, 0.0, 1.0);
+  gritOut = fineGrit;
+
+  return mineral * 0.48 + fineGrit * 0.24 - striaA * 0.16 - fissure * 0.44 - largeChip * 0.62 - smallChip * 0.34;
 }
 
 void main() {
   if (vLocalP <= 0.004) discard;
 
-  // Strict OBJECT-LOCAL coordinates: moves, rotates, and scales locked to this grain
-  vec2 objP = vLocal * (2.1 + fract(vSeed * 7.3) * 0.7) + vec2(vSeed * 13.7, vSeed * 29.3);
+  // Strict OBJECT-LOCAL coordinates with per-grain unique rotation & offset (no repeated pattern)
+  float grainAng = vSeed * 6.28318 * 3.7;
+  float cg = cos(grainAng);
+  float sg = sin(grainAng);
+  vec2 rotLocal = vec2(vLocal.x * cg - vLocal.y * sg, vLocal.x * sg + vLocal.y * cg);
+  vec2 objP = rotLocal * (1.85 + fract(vSeed * 7.3) * 0.85) + vec2(fract(vSeed * 19.3) * 43.0, fract(vSeed * 37.1) * 61.0);
   float r = clamp(vEdge, 0.0, 1.0);
 
   vec2 baseDir = length(vLocal) > 0.001 ? normalize(vLocal) : vec2(0.0, 0.0);
-  float dirWarp = (vnoise(objP * 1.8) - 0.5) * 0.52;
+  float dirWarp = (vnoise(objP * 1.6) - 0.5) * 0.48;
   vec2 warpedDir = vec2(
     baseDir.x * cos(dirWarp) - baseDir.y * sin(dirWarp),
     baseDir.x * sin(dirWarp) + baseDir.y * cos(dirWarp)
   );
-  vec3 domeN = normalize(vec3(warpedDir.x * r * 0.70, warpedDir.y * r * 0.70, sqrt(max(0.08, 1.0 - r * r * 0.54))));
+  vec3 domeN = normalize(vec3(warpedDir.x * r * 0.72, warpedDir.y * r * 0.72, sqrt(max(0.08, 1.0 - r * r * 0.54))));
 
-  float eps = 0.022;
-  float poreC = poreField(objP);
-  float poreX = poreField(objP + vec2(eps, 0.0));
-  float poreY = poreField(objP + vec2(0.0, eps));
+  float eps = 0.020;
+  float cavC, cavX, cavY, gritC, unusedG;
+  float hC = crushedStoneHeight(objP, vSeed, cavC, gritC);
+  float hX = crushedStoneHeight(objP + vec2(eps, 0.0), vSeed, cavX, unusedG);
+  float hY = crushedStoneHeight(objP + vec2(0.0, eps), vSeed, cavY, unusedG);
 
-  float hC = surfaceHeight(objP, poreC);
-  float hX = surfaceHeight(objP + vec2(eps, 0.0), poreX);
-  float hY = surfaceHeight(objP + vec2(0.0, eps), poreY);
-
-  float microGrit = vnoise(objP * 11.5);
-  float roughC = fbm(objP * 4.6);
-
-  vec3 N = normalize(domeN + vec3((hC - hX) * 5.2, (hC - hY) * 5.2, 0.0));
-  N = normalize(N + vec3((microGrit - 0.5) * 0.54, (roughC - 0.5) * 0.44, 0.0));
+  float roughC = fbm(objP * 3.8);
+  vec3 N = normalize(domeN + vec3((hC - hX) * 5.0, (hC - hY) * 5.0, 0.0));
+  N = normalize(N + vec3((gritC - 0.5) * 0.52, (roughC - 0.5) * 0.42, 0.0));
 
   // Rotate normal into screen light space as the grain tumbles so light remains fixed
   float cS = cos(vSpin);
@@ -208,34 +190,38 @@ void main() {
   float diffKey = max(dot(N, keyDir), 0.0);
   float diffFill = max(dot(N, fillDir), 0.0);
 
-  // Per-grain tone variation & clear directional contrast (lit face vs shadow face)
+  // Per-grain tone variation & matte crushed-stone contrast + subtle glint on lit fracture facets
   float toneVar = 0.72 + fract(vSeed * 17.3) * 0.52;
-  vec3 baseDark = vec3(0.044, 0.052, 0.060);
-  vec3 midChar  = vec3(0.118, 0.132, 0.146) * toneVar;
-  vec3 highChar = vec3(0.245, 0.265, 0.285) * toneVar;
+  vec3 baseDark = vec3(0.046, 0.054, 0.062);
+  vec3 midChar  = vec3(0.122, 0.136, 0.150) * toneVar;
+  vec3 highChar = vec3(0.248, 0.268, 0.288) * toneVar;
 
-  vec3 col = baseDark + midChar * (0.20 + diffKey * 0.88) + highChar * pow(diffKey, 1.55) * 0.46;
+  vec3 col = baseDark + midChar * (0.22 + diffKey * 0.86) + highChar * pow(diffKey, 1.55) * 0.44;
   col += vec3(0.032, 0.038, 0.044) * diffFill * 0.30;
 
+  vec3 halfDir = normalize(keyDir + vec3(0.0, 0.0, 1.0));
+  float microGlint = pow(max(dot(N, halfDir), 0.0), 26.0) * (0.14 + 0.12 * gritC);
+  col += vec3(0.16, 0.175, 0.19) * microGlint;
+
   // Fractured edge highlight along illuminated top-left ridge
-  float edgeRim = smoothstep(0.64, 0.90, r) * (1.0 - smoothstep(0.90, 1.0, r)) * pow(diffKey, 1.15);
+  float edgeRim = smoothstep(0.66, 0.91, r) * (1.0 - smoothstep(0.91, 1.0, r)) * pow(diffKey, 1.15);
   col += vec3(0.09, 0.10, 0.115) * edgeRim;
 
-  col *= mix(0.72, 1.18, roughC * 0.6 + microGrit * 0.4);
-  col *= (1.0 - poreC * 0.78);
+  col *= mix(0.74, 1.16, roughC * 0.58 + gritC * 0.42);
+  col *= (1.0 - cavC * 0.68);
 
   // Distant grains are smaller, darker, and softly feathered (subtle depth defocus)
   float depthShade = mix(0.54, 1.0, vDepth);
-  float edgeAO = smoothstep(0.70, 1.0, r);
-  col *= depthShade * (1.0 - edgeAO * 0.52);
+  float edgeAO = smoothstep(0.72, 1.0, r);
+  col *= depthShade * (1.0 - edgeAO * 0.50);
 
   float farSoft = 1.0 - smoothstep(0.28, 0.58, vDepth);
   float edgeAlpha = mix(1.0, smoothstep(1.0, 0.70, r), farSoft);
 
-  // Uniform scene darkening linked to scroll progress while preserving edge highlights & pore texture
+  // Uniform scene darkening linked to scroll progress while preserving edge highlights & mineral texture
   float darken = smoothstep(0.62, 0.98, uProgress);
-  col = mix(col, col * 0.42 + vec3(0.032, 0.038, 0.044), darken);
-  col += vec3(0.055, 0.065, 0.075) * edgeRim * darken;
+  col = mix(col, col * 0.44 + vec3(0.032, 0.038, 0.044), darken);
+  col += vec3(0.055, 0.065, 0.075) * (edgeRim + microGlint * 0.35) * darken;
 
   // Smooth bottom seam blend strictly where PurposeSection (#14181B) joins beneath
   vec3 targetGraphite = vec3(0.078, 0.094, 0.106);
@@ -259,60 +245,73 @@ function mulberry32(seed) {
 }
 
 /**
- * Multi-harmonic rock grain with 22..26 subdivided vertices (no star spikes, no flat straight edges).
+ * Angular crushed-stone fractured rock grain with 8..12 cleaved corners subdivided into 24..36 edges
+ * and slightly worn beveled vertices (never rounded bubble contours).
  */
 function createSubdividedRockGrain(cx, cy, radiusY, rot, rng, seed, delay, fall) {
-  const numVerts = 22 + Math.floor(rng() * 5); // 22..26 subdivisions
+  const cornerCount = 8 + Math.floor(rng() * 5); // 8..12 fractured angular corners
+  const subPerEdge = 3;
   const offsets = [];
   const locals = [];
   const cosR = Math.cos(rot);
   const sinR = Math.sin(rot);
 
-  const axisX = radiusY * (0.82 + rng() * 0.40);
-  const axisY = radiusY * (0.80 + rng() * 0.38);
-  const shear = (rng() - 0.5) * 0.26;
+  const axisX = radiusY * (0.76 + rng() * 0.56);
+  const axisY = radiusY * (0.74 + rng() * 0.52);
+  const shear = (rng() - 0.5) * 0.28;
 
-  // Smooth multi-harmonic silhouette parameters + two gentle cleaved rock planes
-  const p2 = rng() * Math.PI * 2;
-  const p3 = rng() * Math.PI * 2;
-  const p4 = rng() * Math.PI * 2;
-  const p5 = rng() * Math.PI * 2;
-  const a2 = 0.09 + rng() * 0.08;
-  const a3 = 0.06 + rng() * 0.07;
-  const a4 = 0.04 + rng() * 0.05;
-  const a5 = 0.02 + rng() * 0.035;
-  const cleaveAngle1 = rng() * Math.PI * 2;
-  const cleaveAngle2 = cleaveAngle1 + 1.8 + rng() * 2.0;
+  // Build primary angular rock corners with irregular cleaved intervals
+  const rawWeights = Array.from({ length: cornerCount }, () => 0.55 + rng() * 0.9);
+  const weightSum = rawWeights.reduce((a, b) => a + b, 0);
+  const corners = [];
+  let accAngle = 0;
+  const concaveIdx = Math.floor(rng() * cornerCount);
+  const cleaveStart = Math.floor(rng() * cornerCount);
 
-  for (let i = 0; i < numVerts; i++) {
-    const theta = (i / numVerts) * Math.PI * 2 + (rng() - 0.5) * (0.14 / numVerts) * Math.PI;
-    let rad =
-      1.0 +
-      a2 * Math.cos(theta * 2 + p2) +
-      a3 * Math.cos(theta * 3 + p3) +
-      a4 * Math.cos(theta * 4 + p4) +
-      a5 * Math.cos(theta * 5 + p5);
+  for (let c = 0; c < cornerCount; c++) {
+    accAngle += (rawWeights[c] / weightSum) * Math.PI * 2;
+    let rad = 0.72 + rng() * 0.52;
+    if (c === concaveIdx) rad *= 0.68;
+    if (c === cleaveStart || c === (cleaveStart + 1) % cornerCount) rad *= 0.84;
+    corners.push([Math.cos(accAngle) * rad, Math.sin(accAngle) * rad]);
+  }
 
-    // Subtle smoothed rock cleaves (broad flat/chipped facets without sharp star points)
-    const d1 = Math.cos(theta - cleaveAngle1);
-    const d2 = Math.cos(theta - cleaveAngle2);
-    if (d1 > 0.58) rad *= 1.0 - (d1 - 0.58) * 0.38;
-    if (d2 > 0.65) rad *= 1.0 - (d2 - 0.65) * 0.34;
-    rad += (rng() - 0.5) * 0.035;
+  for (let c = 0; c < cornerCount; c++) {
+    const a = corners[c];
+    const b = corners[(c + 1) % cornerCount];
+    const prev = corners[(c + cornerCount - 1) % cornerCount];
 
-    const rawLx = Math.cos(theta) * rad * axisX;
-    const rawLy = Math.sin(theta) * rad * axisY;
-    const lx = rawLx + rawLy * shear;
-    const ly = rawLy;
-    const rx = lx * cosR - ly * sinR;
-    const ry = lx * sinR + ly * cosR;
-    offsets.push([rx, ry]);
+    // Slightly worn corner vertex (beveled slightly inward toward neighbor chord)
+    const chordX = (prev[0] + b[0]) * 0.5;
+    const chordY = (prev[1] + b[1]) * 0.5;
+    const wornA = [a[0] * 0.94 + chordX * 0.06, a[1] * 0.94 + chordY * 0.06];
 
-    const rawUx = Math.cos(theta) * rad;
-    const rawUy = Math.sin(theta) * rad;
-    const ux = rawUx + rawUy * shear;
-    const uy = rawUy;
-    locals.push([ux * cosR - uy * sinR, ux * sinR + uy * cosR]);
+    const edgeLen = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const nx = -(b[1] - a[1]) / edgeLen;
+    const ny = (b[0] - a[0]) / edgeLen;
+
+    for (let s = 0; s < subPerEdge; s++) {
+      let ux, uy;
+      if (s === 0) {
+        ux = wornA[0];
+        uy = wornA[1];
+      } else {
+        const t = s / subPerEdge;
+        const chip = (rng() - 0.5) * 0.075;
+        ux = a[0] + (b[0] - a[0]) * t + nx * chip;
+        uy = a[1] + (b[1] - a[1]) * t + ny * chip;
+      }
+
+      const rawLx = ux * axisX;
+      const rawLy = uy * axisY;
+      const lx = rawLx + rawLy * shear;
+      const ly = rawLy;
+      offsets.push([lx * cosR - ly * sinR, lx * sinR + ly * cosR]);
+
+      const sx = ux + uy * shear;
+      const sy = uy;
+      locals.push([sx * cosR - sy * sinR, sx * sinR + sy * cosR]);
+    }
   }
 
   return { cx, cy, ry: radiusY, offsets, locals, seed, delay, fall };
