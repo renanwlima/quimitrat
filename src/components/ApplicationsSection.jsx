@@ -5,7 +5,7 @@ export default function ApplicationsSection() {
   const { applications } = CONTENT;
 
   return (
-    <section id="aplicacoes" className="qm-section qm-section--applications">
+    <section id="aplicacoes" className="qm-section qm-section--applications" data-nav-theme="dark">
       <div className="qm-container">
         <div className="qm-apps-head">
           <h2 className="qm-section-title qm-section-title--light">{applications.title}</h2>

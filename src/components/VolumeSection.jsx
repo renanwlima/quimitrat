@@ -23,7 +23,7 @@ export default function VolumeSection({ sackCount, onChangeSackCount, onSendToQu
   };
 
   return (
-    <section id="volume" className="qm-section qm-section--volume">
+    <section id="volume" className="qm-section qm-section--volume" data-nav-theme="light">
       <div className="qm-container">
         <div className="qm-volume-layout">
           <div className="qm-volume-summary-col">

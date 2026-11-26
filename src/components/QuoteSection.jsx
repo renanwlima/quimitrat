@@ -64,7 +64,7 @@ export default function QuoteSection({ selectedLine, onSelectLine, sackCount }) 
   }, [copyState]);
 
   return (
-    <section id="orcamento" className="qm-section qm-section--quote">
+    <section id="orcamento" className="qm-section qm-section--quote" data-nav-theme="light">
       <div className="qm-container">
         <div className="qm-quote-layout">
           <div className="qm-quote-form-col">

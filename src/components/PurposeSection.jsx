@@ -5,7 +5,7 @@ export default function PurposeSection() {
   const { objective, vision, values } = CONTENT.purpose;
 
   return (
-    <section className="qm-section qm-section--purpose" aria-label="Objetivo, visão e valores">
+    <section className="qm-section qm-section--purpose" data-nav-theme="dark" aria-label="Objetivo, visão e valores">
       <div className="qm-container">
         <div className="qm-purpose-block qm-purpose-block--left">
           <h2 className="qm-purpose-label">{objective.label}</h2>

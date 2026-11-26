@@ -4,6 +4,8 @@
   --water: #BFE3E8;
   --water-near: #CDEBF3;
   --water-far: #7EC4DC;
+  --accent-water: #8FD0E0;
+  --petrol: #0E3440;
   --amber: #C8964A;
   --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
@@ -50,8 +52,14 @@ button {
   outline-offset: 3px;
 }
 
+[data-nav-theme="dark"] :focus-visible,
+.qm-nav-wrap--dark :focus-visible {
+  outline: 2px solid var(--accent-water);
+  outline-offset: 3px;
+}
+
 /* ==========================================================================
-   FLOATING FROSTED-GLASS NAVBAR (CAPSULE, NO HARD DIVIDERS)
+   ADAPTIVE FLOATING FROSTED-GLASS NAVBAR (CAPSULE, LIGHT & DARK SECTIONS)
    ========================================================================== */
 
 .qm-nav-wrap {
@@ -77,6 +85,7 @@ button {
   padding: 8px 10px 8px 22px;
   border-radius: 999px;
   background: rgba(244, 247, 248, 0.78);
+  border: 1px solid rgba(20, 24, 27, 0.08);
   backdrop-filter: blur(18px) saturate(155%);
   -webkit-backdrop-filter: blur(18px) saturate(155%);
   box-shadow: 0 10px 30px rgba(20, 24, 27, 0.08);
@@ -84,6 +93,13 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  transition: background-color 0.28s ease, border-color 0.28s ease, box-shadow 0.28s ease;
+}
+
+.qm-nav-wrap--dark .qm-nav-float {
+  background: rgba(20, 24, 27, 0.78);
+  border-color: rgba(244, 247, 248, 0.14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
 }
 
 .qm-brand {
@@ -92,6 +108,11 @@ button {
   letter-spacing: -0.025em;
   color: var(--graphite);
   white-space: nowrap;
+  transition: color 0.25s ease;
+}
+
+.qm-nav-wrap--dark .qm-brand {
+  color: var(--ice);
 }
 
 .qm-nav-desktop {
@@ -106,12 +127,20 @@ button {
   color: rgba(20, 24, 27, 0.78);
   padding: 6px 4px;
   border-radius: 999px;
-  transition: color 0.18s ease, background-color 0.18s ease;
+  transition: color 0.2s ease, background-color 0.2s ease;
   white-space: nowrap;
 }
 
 .qm-nav-link:hover {
   color: var(--graphite);
+}
+
+.qm-nav-wrap--dark .qm-nav-link {
+  color: rgba(244, 247, 248, 0.82);
+}
+
+.qm-nav-wrap--dark .qm-nav-link:hover {
+  color: var(--accent-water);
 }
 
 .qm-pill-cta {
@@ -129,12 +158,22 @@ button {
   white-space: nowrap;
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
     background-color 0.2s ease,
-    opacity 0.2s ease;
+    color 0.2s ease;
 }
 
 .qm-pill-cta:hover {
   transform: translateY(-1px);
   background-color: #242B30;
+}
+
+.qm-pill-cta--on-dark {
+  background-color: var(--ice);
+  color: var(--graphite);
+}
+
+.qm-pill-cta--on-dark:hover {
+  background-color: var(--water-near);
+  color: var(--graphite);
 }
 
 .qm-pill-ghost {
@@ -167,13 +206,13 @@ button {
   font-size: 0.9rem;
   font-weight: 600;
   line-height: 1.1;
-  background-color: rgba(20, 24, 27, 0.07);
+  background-color: rgba(20, 24, 27, 0.08);
   color: var(--graphite);
   transition: background-color 0.2s ease, color 0.2s ease, transform 0.2s ease;
 }
 
 .qm-pill-choice:hover {
-  background-color: rgba(20, 24, 27, 0.13);
+  background-color: rgba(20, 24, 27, 0.14);
 }
 
 .qm-pill-choice.is-active {
@@ -195,7 +234,7 @@ button {
   font-weight: 600;
   background: rgba(20, 24, 27, 0.08);
   color: var(--graphite);
-  transition: background-color 0.18s ease;
+  transition: background-color 0.18s ease, color 0.18s ease;
 }
 
 .qm-mobile-menu-btn:hover,
@@ -203,17 +242,34 @@ button {
   background: rgba(20, 24, 27, 0.16);
 }
 
+.qm-nav-wrap--dark .qm-mobile-menu-btn {
+  background: rgba(244, 247, 248, 0.14);
+  color: var(--ice);
+}
+
+.qm-nav-wrap--dark .qm-mobile-menu-btn:hover,
+.qm-nav-wrap--dark .qm-mobile-menu-btn[aria-expanded="true"] {
+  background: rgba(244, 247, 248, 0.22);
+}
+
 .qm-mobile-drawer {
   margin-top: 8px;
   padding: 14px 18px;
   border-radius: 24px;
   background: rgba(244, 247, 248, 0.94);
+  border: 1px solid rgba(20, 24, 27, 0.08);
   backdrop-filter: blur(18px) saturate(160%);
   -webkit-backdrop-filter: blur(18px) saturate(160%);
   box-shadow: 0 18px 40px rgba(20, 24, 27, 0.14);
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.qm-nav-wrap--dark .qm-mobile-drawer {
+  background: rgba(20, 24, 27, 0.94);
+  border-color: rgba(244, 247, 248, 0.14);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.34);
 }
 
 .qm-mobile-drawer a {
@@ -224,8 +280,16 @@ button {
   color: var(--graphite);
 }
 
+.qm-nav-wrap--dark .qm-mobile-drawer a {
+  color: var(--ice);
+}
+
 .qm-mobile-drawer a:hover {
   background: rgba(20, 24, 27, 0.06);
+}
+
+.qm-nav-wrap--dark .qm-mobile-drawer a:hover {
+  background: rgba(244, 247, 248, 0.08);
 }
 
 /* ==========================================================================
@@ -235,7 +299,7 @@ button {
 .qm-story-track {
   position: relative;
   width: 100%;
-  height: 500svh;
+  height: 590svh;
   background-color: var(--ice);
 }
 
@@ -257,54 +321,34 @@ button {
   display: block;
 }
 
+.qm-transition-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  z-index: 15;
+}
+
 .qm-overlay-layer {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  z-index: 2;
 }
 
-/* Wide, edge-anchored imperceptible gradient for Hero readability */
+/* Subtle top-left localized mist behind the opening hero headline (never washes out bottom grains) */
 .qm-hero-scrim {
   position: absolute;
   inset: 0;
-  background:
-    linear-gradient(
-      125deg,
-      rgba(244, 247, 248, 0.72) 0%,
-      rgba(244, 247, 248, 0.34) 34%,
-      rgba(244, 247, 248, 0) 62%
-    ),
-    linear-gradient(
-      to top,
-      rgba(244, 247, 248, 0.45) 0%,
-      rgba(244, 247, 248, 0) 18%
-    );
+  background: radial-gradient(
+    ellipse 48% 42% at 22% 26%,
+    rgba(244, 247, 248, 0.68) 0%,
+    rgba(244, 247, 248, 0.28) 54%,
+    rgba(244, 247, 248, 0) 100%
+  );
   transition: opacity 0.5s ease;
-}
-
-/* Wide bottom atmospheric gradient for scroll captions (no white blotches) */
-.qm-caption-scrim {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(
-    to top,
-    rgba(244, 247, 248, 0.86) 0%,
-    rgba(244, 247, 248, 0.56) 20%,
-    rgba(244, 247, 248, 0.16) 42%,
-    rgba(244, 247, 248, 0) 66%
-  );
-  transition: opacity 0.45s ease;
-}
-
-.qm-caption-scrim--bed {
-  background: linear-gradient(
-    to top,
-    rgba(244, 247, 248, 0.93) 0%,
-    rgba(244, 247, 248, 0.68) 22%,
-    rgba(244, 247, 248, 0.24) 44%,
-    rgba(244, 247, 248, 0) 68%
-  );
 }
 
 .qm-hero-float {
@@ -332,7 +376,7 @@ button {
 .qm-hero-lead {
   font-size: clamp(0.98rem, 1.2vw, 1.12rem);
   font-weight: 400;
-  color: rgba(20, 24, 27, 0.86);
+  color: rgba(20, 24, 27, 0.88);
   max-width: 38ch;
   line-height: 1.5;
 }
@@ -341,7 +385,7 @@ button {
   pointer-events: auto;
 }
 
-/* Unboxed clean inlet/outlet edge labels */
+/* Unboxed clean inlet/outlet edge labels with subtle tight local halo only */
 .qm-flow-labels {
   position: absolute;
   left: clamp(20px, 5vw, 72px);
@@ -359,9 +403,10 @@ button {
   font-weight: 600;
   letter-spacing: -0.01em;
   color: var(--graphite);
+  text-shadow: 0 0 12px rgba(244, 247, 248, 0.88), 0 0 22px rgba(244, 247, 248, 0.55);
 }
 
-/* Scroll stage floating single-sentence caption */
+/* Scroll stage floating single-sentence caption — subtle local halo behind text only */
 .qm-story-caption-wrap {
   position: absolute;
   left: clamp(20px, 5vw, 72px);
@@ -388,6 +433,10 @@ button {
   line-height: 1.12;
   letter-spacing: -0.025em;
   color: var(--graphite);
+  text-shadow:
+    0 0 16px rgba(244, 247, 248, 0.92),
+    0 0 32px rgba(244, 247, 248, 0.72),
+    0 1px 4px rgba(244, 247, 248, 0.96);
 }
 
 /* Reduced motion static story fallback */
@@ -409,7 +458,7 @@ button {
 }
 
 /* ==========================================================================
-   SECTIONS BELOW HERO (FLUID EDITORIAL, DISTINCT COMPOSITIONS, >= 360PX)
+   SECTIONS BELOW HERO — ALTERNATING LIGHT / DARK RHYTHM (>= 360PX)
    ========================================================================== */
 
 .qm-container {
@@ -437,24 +486,34 @@ button {
 .qm-section-sub {
   margin-top: 14px;
   font-size: clamp(0.98rem, 1.15vw, 1.1rem);
-  color: rgba(20, 24, 27, 0.74);
+  color: rgba(20, 24, 27, 0.76);
   max-width: 44ch;
   line-height: 1.55;
 }
 
 .qm-section-sub--light {
-  color: rgba(244, 247, 248, 0.72);
+  color: rgba(244, 247, 248, 0.8);
 }
 
-/* a) Nossa história — smooth transition from treated blue water */
+/* a) Nossa história — graphite #14181B, #F4F7F8 text, #8FD0E0 accents */
 .qm-section--history {
-  padding-top: clamp(96px, 14vw, 168px);
-  background: linear-gradient(
-    to bottom,
-    rgba(126, 196, 220, 0.34) 0%,
-    rgba(205, 235, 243, 0.42) 26%,
-    var(--ice) 68%
-  );
+  background-color: var(--graphite);
+  color: var(--ice);
+  padding-top: clamp(88px, 12vw, 148px);
+}
+
+.qm-reduced-edge {
+  display: none;
+  position: absolute;
+  top: -72px;
+  left: 0;
+  width: 100%;
+  height: 74px;
+  pointer-events: none;
+}
+
+.qm-section--history .qm-section-title--light {
+  color: var(--accent-water);
 }
 
 .qm-history-grid {
@@ -473,6 +532,10 @@ button {
   max-width: 26ch;
 }
 
+.qm-editorial-headline--light {
+  color: var(--ice);
+}
+
 .qm-editorial-body {
   margin-top: clamp(20px, 3vw, 32px);
   font-size: clamp(1rem, 1.2vw, 1.14rem);
@@ -481,14 +544,19 @@ button {
   line-height: 1.65;
 }
 
-/* b) Objetivo, Visão e Valores — asymmetric alternating blocks */
+.qm-editorial-body--light {
+  color: rgba(244, 247, 248, 0.8);
+}
+
+/* b) Objetivo, Visão e Valores — continues #14181B graphite with #8FD0E0 accents */
 .qm-section--purpose {
-  background: var(--ice);
-  padding-block: clamp(48px, 7vw, 96px) clamp(84px, 11vw, 140px);
+  background-color: var(--graphite);
+  color: var(--ice);
+  padding-block: clamp(32px, 5vw, 68px) clamp(88px, 12vw, 144px);
 }
 
 .qm-purpose-block {
-  padding-block: clamp(32px, 5vw, 56px);
+  padding-block: clamp(28px, 4.5vw, 52px);
 }
 
 .qm-purpose-block--left {
@@ -500,14 +568,15 @@ button {
   max-width: 720px;
   padding: clamp(36px, 5vw, 60px) clamp(24px, 4vw, 52px);
   border-radius: 32px;
-  background: rgba(205, 235, 243, 0.38);
+  background: rgba(143, 208, 224, 0.09);
+  border: 1px solid rgba(143, 208, 224, 0.22);
 }
 
 .qm-purpose-label {
   font-size: clamp(0.95rem, 1.1vw, 1.05rem);
   font-weight: 600;
   letter-spacing: -0.01em;
-  color: rgba(20, 24, 27, 0.62);
+  color: var(--accent-water);
   margin-bottom: 12px;
 }
 
@@ -516,7 +585,7 @@ button {
   font-size: clamp(1.45rem, 2.5vw, 2.25rem);
   line-height: 1.2;
   letter-spacing: -0.025em;
-  color: var(--graphite);
+  color: var(--ice);
 }
 
 .qm-purpose-values {
@@ -538,22 +607,18 @@ button {
   font-weight: 600;
   font-size: clamp(1.2rem, 1.9vw, 1.65rem);
   letter-spacing: -0.02em;
-  color: var(--graphite);
-  border-top: 1px solid rgba(20, 24, 27, 0.12);
+  color: var(--ice);
+  border-top: 1px solid rgba(244, 247, 248, 0.14);
 }
 
 .qm-value-row:last-child {
-  border-bottom: 1px solid rgba(20, 24, 27, 0.12);
+  border-bottom: 1px solid rgba(244, 247, 248, 0.14);
 }
 
-/* c) Linhas — split controls + live procedural texture canvas */
+/* c) Linhas — clean #F4F7F8 light section + bright studio-lit dark grains */
 .qm-section--lines {
-  background: linear-gradient(
-    to bottom,
-    var(--ice) 0%,
-    rgba(205, 235, 243, 0.25) 50%,
-    var(--ice) 100%
-  );
+  background-color: var(--ice);
+  color: var(--graphite);
 }
 
 .qm-lines-layout {
@@ -600,8 +665,9 @@ button {
   height: clamp(280px, 42vw, 460px);
   border-radius: 32px;
   overflow: hidden;
-  background: #0D1012;
-  box-shadow: 0 24px 54px rgba(20, 24, 27, 0.14);
+  background: #EDF2F4;
+  border: 1px solid rgba(20, 24, 27, 0.1);
+  box-shadow: 0 22px 48px rgba(20, 24, 27, 0.1);
 }
 
 .qm-texture-canvas {
@@ -612,10 +678,14 @@ button {
   display: block;
 }
 
-/* d) Aplicações — full-width dark editorial rows */
+/* d) Aplicações — deep petrol blue #0E3440, light text */
 .qm-section--applications {
-  background-color: var(--graphite);
+  background-color: var(--petrol);
   color: var(--ice);
+}
+
+.qm-section--applications .qm-section-sub--light {
+  color: rgba(244, 247, 248, 0.82);
 }
 
 .qm-apps-head {
@@ -633,11 +703,11 @@ button {
   gap: clamp(12px, 3vw, 48px);
   align-items: baseline;
   padding-block: clamp(22px, 3.2vw, 34px);
-  border-top: 1px solid rgba(244, 247, 248, 0.14);
+  border-top: 1px solid rgba(143, 208, 224, 0.22);
 }
 
 .qm-app-row:last-child {
-  border-bottom: 1px solid rgba(244, 247, 248, 0.14);
+  border-bottom: 1px solid rgba(143, 208, 224, 0.22);
 }
 
 .qm-app-name {
@@ -649,19 +719,15 @@ button {
 
 .qm-app-desc {
   font-size: clamp(0.96rem, 1.1vw, 1.06rem);
-  color: rgba(244, 247, 248, 0.76);
+  color: rgba(244, 247, 248, 0.84);
   line-height: 1.58;
   max-width: 52ch;
 }
 
-/* e) Volume — clickable sacks summing into quote */
+/* e) Volume — clean #F4F7F8 light section */
 .qm-section--volume {
-  background: linear-gradient(
-    to bottom,
-    var(--ice) 0%,
-    rgba(205, 235, 243, 0.46) 55%,
-    var(--ice) 100%
-  );
+  background-color: var(--ice);
+  color: var(--graphite);
 }
 
 .qm-volume-layout {
@@ -690,13 +756,13 @@ button {
 .qm-volume-kg {
   font-size: clamp(1rem, 1.3vw, 1.2rem);
   font-weight: 500;
-  color: rgba(20, 24, 27, 0.72);
+  color: rgba(20, 24, 27, 0.74);
 }
 
 .qm-volume-note {
   margin-top: 12px;
   font-size: 0.9rem;
-  color: rgba(20, 24, 27, 0.68);
+  color: rgba(20, 24, 27, 0.7);
   max-width: 40ch;
 }
 
@@ -715,16 +781,17 @@ button {
 
 .qm-sack-btn {
   position: relative;
-  border: 1px solid rgba(20, 24, 27, 0.14);
+  border: 1px solid rgba(20, 24, 27, 0.15);
   border-radius: 22px 22px 18px 18px;
   padding: 22px 10px 16px;
-  background: rgba(244, 247, 248, 0.85);
+  background: #FFFFFF;
   color: var(--graphite);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 3px;
+  box-shadow: 0 4px 14px rgba(20, 24, 27, 0.04);
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
     background-color 0.2s ease,
     border-color 0.2s ease,
@@ -733,7 +800,7 @@ button {
 
 .qm-sack-btn:hover {
   transform: translateY(-2px);
-  border-color: rgba(20, 24, 27, 0.35);
+  border-color: rgba(20, 24, 27, 0.38);
 }
 
 .qm-sack-btn.is-selected {
@@ -746,12 +813,12 @@ button {
   width: 34%;
   height: 5px;
   border-radius: 999px;
-  background: rgba(20, 24, 27, 0.18);
+  background: rgba(20, 24, 27, 0.16);
   margin-bottom: 8px;
 }
 
 .qm-sack-btn.is-selected .qm-sack-ear {
-  background: rgba(244, 247, 248, 0.28);
+  background: rgba(143, 208, 224, 0.48);
 }
 
 .qm-sack-kg {
@@ -762,12 +829,14 @@ button {
 
 .qm-sack-ex {
   font-size: 0.72rem;
-  opacity: 0.7;
+  opacity: 0.72;
 }
 
-/* f) Orçamento — short frameless form + live copyable preview */
+/* f) Orçamento — #F4F7F8 light section with subtle divider and adapted preview card */
 .qm-section--quote {
-  background: var(--ice);
+  background-color: var(--ice);
+  color: var(--graphite);
+  border-top: 1px solid rgba(20, 24, 27, 0.08);
 }
 
 .qm-quote-layout {
@@ -839,13 +908,14 @@ button {
 .qm-quote-preview-col {
   padding: clamp(24px, 3.5vw, 36px);
   border-radius: 28px;
-  background: rgba(205, 235, 243, 0.34);
+  background: #EAF2F5;
+  border: 1px solid rgba(20, 24, 27, 0.09);
 }
 
 .qm-preview-title {
   font-size: 0.9rem;
   font-weight: 600;
-  color: rgba(20, 24, 27, 0.7);
+  color: rgba(20, 24, 27, 0.72);
   margin-bottom: 12px;
 }
 
@@ -858,9 +928,9 @@ button {
   word-break: break-word;
 }
 
-/* g) Rodapé */
+/* g) Rodapé — graphite #14181B */
 .qm-footer {
-  background: var(--graphite);
+  background-color: var(--graphite);
   color: var(--ice);
   padding-top: clamp(56px, 8vw, 96px);
   padding-bottom: clamp(28px, 4vw, 48px);
@@ -889,7 +959,7 @@ button {
 
 .qm-footer-contact-label {
   font-size: 0.84rem;
-  color: rgba(244, 247, 248, 0.62);
+  color: var(--accent-water);
 }
 
 .qm-footer-contact-value {
@@ -908,12 +978,12 @@ button {
 .qm-footer-link {
   font-size: 0.92rem;
   font-weight: 500;
-  color: rgba(244, 247, 248, 0.78);
+  color: rgba(244, 247, 248, 0.8);
   transition: color 0.18s ease;
 }
 
 .qm-footer-link:hover {
-  color: var(--ice);
+  color: var(--accent-water);
 }
 
 .qm-footer-bottom {
@@ -935,7 +1005,7 @@ button {
 
 .qm-draft-notice {
   font-size: 0.84rem;
-  color: rgba(244, 247, 248, 0.6);
+  color: rgba(244, 247, 248, 0.65);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -951,11 +1021,15 @@ button {
     position: relative;
   }
 
+  .qm-reduced-edge {
+    display: block;
+  }
+
   .qm-nav-wrap,
+  .qm-nav-float,
   .qm-hero-scrim,
   .qm-hero-float,
   .qm-flow-labels,
-  .qm-caption-scrim,
   .qm-story-caption-wrap {
     transition: none;
   }
@@ -1005,11 +1079,11 @@ button {
   }
 
   .qm-hero-scrim {
-    background: linear-gradient(
-      to bottom,
-      rgba(244, 247, 248, 0.78) 0%,
-      rgba(244, 247, 248, 0.36) 44%,
-      rgba(244, 247, 248, 0) 72%
+    background: radial-gradient(
+      ellipse 88% 48% at 40% 24%,
+      rgba(244, 247, 248, 0.74) 0%,
+      rgba(244, 247, 248, 0.34) 56%,
+      rgba(244, 247, 248, 0) 100%
     );
   }
 

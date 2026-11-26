@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import FiltrationCanvas from './FiltrationCanvas';
+import CarbonTransitionCanvas from './CarbonTransitionCanvas';
 import { CONTENT } from '../content';
 
 function lerp(a, b, t) {
@@ -15,10 +16,12 @@ function smoothstep(t) {
   return c * c * (3 - 2 * c);
 }
 
-export default function ScrollStory({ introRef, uiRevealed = true }) {
+export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDarkChange }) {
   const trackRef = useRef(null);
   const cameraRef = useRef({ x: 0.5, y: 0.5, zoom: 1.0 });
   const heroGrainRef = useRef({ x: 0.34, y: 0.5 });
+  const curtainProgressRef = useRef(0);
+  const lastCurtainDarkRef = useRef(false);
   const { hero } = CONTENT;
 
   const [progress, setProgress] = useState(0);
@@ -41,7 +44,7 @@ export default function ScrollStory({ introRef, uiRevealed = true }) {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  // Natural non-hijacked scroll listener driving the camera track
+  // Natural non-hijacked scroll listener driving the camera track + final grain transition
   useEffect(() => {
     const computeCameraFromProgress = (p) => {
       const hg = heroGrainRef.current;
@@ -78,9 +81,21 @@ export default function ScrollStory({ introRef, uiRevealed = true }) {
       if (!el) return;
       const rect = el.getBoundingClientRect();
       const scrollable = Math.max(1, el.offsetHeight - window.innerHeight);
-      const p = clamp01(-rect.top / scrollable);
-      setProgress(p);
-      computeCameraFromProgress(p);
+      const rawP = clamp01(-rect.top / scrollable);
+
+      // 0..0.84 preserves the full 5-stage scroll story; 0.84..1.0 drops charcoal grains into #sobre
+      const storyP = clamp01(rawP / 0.84);
+      const curtainP = clamp01((rawP - 0.84) / 0.16);
+      curtainProgressRef.current = curtainP;
+
+      const curtainDark = curtainP > 0.72;
+      if (curtainDark !== lastCurtainDarkRef.current) {
+        lastCurtainDarkRef.current = curtainDark;
+        if (onCurtainDarkChange) onCurtainDarkChange(curtainDark);
+      }
+
+      setProgress(storyP);
+      computeCameraFromProgress(storyP);
     };
 
     updateFromScroll();
@@ -90,7 +105,7 @@ export default function ScrollStory({ introRef, uiRevealed = true }) {
       window.removeEventListener('scroll', updateFromScroll);
       window.removeEventListener('resize', updateFromScroll);
     };
-  }, []);
+  }, [onCurtainDarkChange]);
 
   const scrollToQuote = () => {
     const target = document.getElementById('orcamento');
@@ -111,12 +126,12 @@ export default function ScrollStory({ introRef, uiRevealed = true }) {
   const heroShown = isHeroVisible && uiRevealed;
 
   return (
-    <div ref={trackRef} className="qm-story-track" id="topo">
+    <div ref={trackRef} className="qm-story-track" id="topo" data-nav-theme="light">
       {/* Anchor markers along natural scroll height */}
-      <span id="historia-entrada" style={{ position: 'absolute', top: '22%' }} aria-hidden="true" />
-      <span id="historia-leito" style={{ position: 'absolute', top: '42%' }} aria-hidden="true" />
-      <span id="historia-poros" style={{ position: 'absolute', top: '62%' }} aria-hidden="true" />
-      <span id="historia-saida" style={{ position: 'absolute', top: '80%' }} aria-hidden="true" />
+      <span id="historia-entrada" style={{ position: 'absolute', top: '18%' }} aria-hidden="true" />
+      <span id="historia-leito" style={{ position: 'absolute', top: '35%' }} aria-hidden="true" />
+      <span id="historia-poros" style={{ position: 'absolute', top: '52%' }} aria-hidden="true" />
+      <span id="historia-saida" style={{ position: 'absolute', top: '69%' }} aria-hidden="true" />
 
       <div className="qm-sticky-stage">
         <FiltrationCanvas
@@ -126,16 +141,8 @@ export default function ScrollStory({ introRef, uiRevealed = true }) {
         />
 
         <div className="qm-overlay-layer">
-          {/* Wide, edge-anchored imperceptible gradient for crisp dark-on-light contrast */}
+          {/* Localized top-left subtle mist for hero headline contrast only */}
           <div className="qm-hero-scrim" style={{ opacity: heroShown ? 1 : 0 }} />
-
-          {/* Wide bottom atmospheric gradient for scroll captions (never blotches) */}
-          <div
-            className={`qm-caption-scrim ${
-              activeStageIdx === 2 || activeStageIdx === 3 ? 'qm-caption-scrim--bed' : ''
-            }`}
-            style={{ opacity: !reducedMotion && activeStageIdx >= 1 ? 1 : 0 }}
-          />
 
           {/* Stage 0: Opening Hero */}
           <div
@@ -234,6 +241,12 @@ export default function ScrollStory({ introRef, uiRevealed = true }) {
             </button>
           </div>
         </div>
+
+        {/* Scroll-linked falling charcoal grains transitioning cleanly into #sobre (#14181B) */}
+        <CarbonTransitionCanvas
+          progressRef={curtainProgressRef}
+          reducedMotion={reducedMotion}
+        />
       </div>
 
       {/* Clean static sequence shown only when prefers-reduced-motion is active */}

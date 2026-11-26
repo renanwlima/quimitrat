@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Navbar from './components/Navbar';
 import ScrollStory from './components/ScrollStory';
 import HistorySection from './components/HistorySection';
@@ -12,6 +12,8 @@ import Footer from './components/Footer';
 export default function App() {
   const [selectedLine, setSelectedLine] = useState('granulado');
   const [sackCount, setSackCount] = useState(4);
+  const [navTheme, setNavTheme] = useState('light');
+  const curtainDarkRef = useRef(false);
 
   const shouldSkipIntro = () =>
     typeof window !== 'undefined' &&
@@ -90,11 +92,53 @@ export default function App() {
     };
   }, []);
 
+  const updateNavThemeFromViewport = useCallback(() => {
+    const probeY = 48;
+    const sections = document.querySelectorAll('[data-nav-theme]');
+    let detected = 'light';
+
+    for (const sec of sections) {
+      const rect = sec.getBoundingClientRect();
+      if (rect.top <= probeY && rect.bottom > probeY) {
+        if (sec.id === 'topo' && curtainDarkRef.current) {
+          detected = 'dark';
+        } else {
+          detected = sec.dataset.navTheme || 'light';
+        }
+        break;
+      }
+    }
+
+    setNavTheme((prev) => (prev === detected ? prev : detected));
+  }, []);
+
+  const handleCurtainDarkChange = useCallback(
+    (isDark) => {
+      curtainDarkRef.current = isDark;
+      updateNavThemeFromViewport();
+    },
+    [updateNavThemeFromViewport]
+  );
+
+  useEffect(() => {
+    updateNavThemeFromViewport();
+    window.addEventListener('scroll', updateNavThemeFromViewport, { passive: true });
+    window.addEventListener('resize', updateNavThemeFromViewport, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', updateNavThemeFromViewport);
+      window.removeEventListener('resize', updateNavThemeFromViewport);
+    };
+  }, [updateNavThemeFromViewport]);
+
   return (
     <>
-      <Navbar visible={uiRevealed} />
+      <Navbar visible={uiRevealed} theme={navTheme} />
       <main>
-        <ScrollStory introRef={introRef} uiRevealed={uiRevealed} />
+        <ScrollStory
+          introRef={introRef}
+          uiRevealed={uiRevealed}
+          onCurtainDarkChange={handleCurtainDarkChange}
+        />
         <HistorySection />
         <PurposeSection />
         <LinesSection

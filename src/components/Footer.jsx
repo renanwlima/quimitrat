@@ -5,7 +5,7 @@ export default function Footer() {
   const { brand, nav, footer } = CONTENT;
 
   return (
-    <footer className="qm-footer">
+    <footer className="qm-footer" data-nav-theme="dark">
       <div className="qm-container">
         <div className="qm-footer-top">
           <div className="qm-footer-contacts">

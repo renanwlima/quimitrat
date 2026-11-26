@@ -1,12 +1,17 @@
 import React, { useState } from 'react';
 import { CONTENT } from '../content';
 
-export default function Navbar({ visible = true }) {
+export default function Navbar({ visible = true, theme = 'light' }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { brand, nav } = CONTENT;
+  const isDark = theme === 'dark';
 
   return (
-    <div className={`qm-nav-wrap ${visible ? '' : 'qm-nav-wrap--hidden'}`}>
+    <div
+      className={`qm-nav-wrap ${visible ? '' : 'qm-nav-wrap--hidden'} ${
+        isDark ? 'qm-nav-wrap--dark' : ''
+      }`}
+    >
       <header className="qm-nav-float">
         <a href="#topo" className="qm-brand">
           {brand}
@@ -18,13 +23,19 @@ export default function Navbar({ visible = true }) {
               {item.label}
             </a>
           ))}
-          <a href="#orcamento" className="qm-pill-cta">
+          <a
+            href="#orcamento"
+            className={`qm-pill-cta ${isDark ? 'qm-pill-cta--on-dark' : ''}`}
+          >
             {nav.ctaLabel}
           </a>
         </nav>
 
         <div className="qm-nav-mobile-controls">
-          <a href="#orcamento" className="qm-pill-cta">
+          <a
+            href="#orcamento"
+            className={`qm-pill-cta ${isDark ? 'qm-pill-cta--on-dark' : ''}`}
+          >
             {nav.mobileCtaLabel}
           </a>
           <button

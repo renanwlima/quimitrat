@@ -13,7 +13,7 @@ export default function LinesSection({ selectedLine, onSelectLine, onUseInQuote 
   };
 
   return (
-    <section id="linhas" className="qm-section qm-section--lines">
+    <section id="linhas" className="qm-section qm-section--lines" data-nav-theme="light">
       <div className="qm-container">
         <div className="qm-lines-layout">
           <div className="qm-lines-controls">
