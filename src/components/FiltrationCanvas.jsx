@@ -3,7 +3,7 @@ import { buildGrainBed } from '../webgl/grainBed';
 import { ImpuritySystem } from '../webgl/impuritySystem';
 import { FiltrationRenderer } from '../webgl/filtrationRenderer';
 
-export default function FiltrationCanvas({ cameraRef, introRef, textClearRef, onBedReady }) {
+export default function FiltrationCanvas({ cameraRef, introRef, onBedReady }) {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
 
@@ -51,27 +51,21 @@ export default function FiltrationCanvas({ cameraRef, introRef, textClearRef, on
     let lastTime = performance.now();
     let elapsedSim = 0;
 
-    // Smooth camera and text-clearance damping for tactile transitions
+    // Smooth camera damping for Seasats-style tactile feel
     const currentCam = { x: 0.5, y: 0.5, zoom: 1.0 };
-    const currentClear = { cx: 0.25, cy: 0.80, rx: 0.22, ry: 0.16, strength: 0 };
 
     const getTargetCam = () => cameraRef?.current || { x: 0.5, y: 0.5, zoom: 1.0 };
     const getIntroState = () =>
       reducedMotion
         ? { bedSettle: 1, waterReveal: 1 }
         : introRef?.current || { bedSettle: 1, waterReveal: 1 };
-    const getTargetClear = () =>
-      reducedMotion
-        ? { cx: 0.5, cy: 0.5, rx: 0.01, ry: 0.01, strength: 0 }
-        : textClearRef?.current || { cx: 0.25, cy: 0.80, rx: 0.22, ry: 0.16, strength: 0 };
 
     const drawSingleFrame = () => {
       const target = getTargetCam();
       renderer.render(
         elapsedSim,
         reducedMotion ? { x: 0.5, y: 0.5, zoom: 1.0 } : target,
-        getIntroState(),
-        getTargetClear()
+        getIntroState()
       );
     };
 
@@ -91,16 +85,8 @@ export default function FiltrationCanvas({ cameraRef, introRef, textClearRef, on
       currentCam.y += (target.y - currentCam.y) * camSmooth;
       currentCam.zoom += (target.zoom - currentCam.zoom) * camSmooth;
 
-      const tc = getTargetClear();
-      const clearSmooth = 1 - Math.exp(-dt * 12.0);
-      currentClear.cx += (tc.cx - currentClear.cx) * clearSmooth;
-      currentClear.cy += (tc.cy - currentClear.cy) * clearSmooth;
-      currentClear.rx += (tc.rx - currentClear.rx) * clearSmooth;
-      currentClear.ry += (tc.ry - currentClear.ry) * clearSmooth;
-      currentClear.strength += (tc.strength - currentClear.strength) * clearSmooth;
-
       impurities.step(dt);
-      renderer.render(elapsedSim, currentCam, getIntroState(), currentClear);
+      renderer.render(elapsedSim, currentCam, getIntroState());
 
       rafId = window.requestAnimationFrame(tick);
     };
@@ -195,7 +181,7 @@ export default function FiltrationCanvas({ cameraRef, introRef, textClearRef, on
       motionQuery.removeEventListener('change', onMotionChange);
       renderer.destroy();
     };
-  }, [cameraRef, introRef, textClearRef, onBedReady]);
+  }, [cameraRef, introRef, onBedReady]);
 
   return (
     <div

@@ -399,37 +399,38 @@ button {
   text-shadow: 0 1px 18px rgba(244, 247, 248, 0.42);
 }
 
-/* Scroll stage cardless editorial captions over clean smooth water (zero boxes, borders, or halos) */
+/* Scroll stage captions: pure rigid camera framing, vertically centered inside 42% clear zone */
 .qm-story-caption-wrap {
   position: absolute;
-  left: clamp(20px, 5vw, 72px);
-  bottom: clamp(44px, 8vh, 72px);
-  max-width: min(680px, calc(100vw - 40px));
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+  left: clamp(24px, 4.5vw, 72px);
+  width: min(35vw, 540px);
+  text-align: left;
   z-index: 2;
   pointer-events: auto;
 }
 
 .qm-story-caption-wrap--right {
-  left: auto;
-  right: clamp(20px, 5vw, 72px);
-  text-align: right;
+  left: 61%;
+  right: auto;
+  width: min(34vw, 540px);
+  text-align: left;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: flex-start;
 }
 
 .qm-story-sentence {
   font-family: var(--font-sans);
   font-weight: 600;
-  font-size: clamp(28px, 2.6vw, 50px);
+  font-size: clamp(28px, 2.55vw, 50px);
   line-height: 1.15;
   letter-spacing: -0.025em;
   color: var(--graphite);
+  text-wrap: balance;
   text-shadow: none;
-}
-
-.qm-story-line {
-  display: block;
 }
 
 /* Reduced motion static story fallback */
@@ -1114,9 +1115,12 @@ button {
 
   .qm-story-caption-wrap,
   .qm-story-caption-wrap--right {
+    top: 63%;
+    bottom: auto;
+    transform: none;
     left: 20px;
     right: 20px;
-    bottom: 28px;
+    width: auto;
     max-width: calc(100vw - 40px);
     text-align: left;
     align-items: flex-start;

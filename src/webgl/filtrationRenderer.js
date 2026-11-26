@@ -26,8 +26,6 @@ uniform float uAspect;
 uniform vec2 uCamCenter;
 uniform float uCamZoom;
 uniform float uWaterReveal;
-uniform vec4 uTextClear;
-uniform float uTextClearStrength;
 
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -57,23 +55,19 @@ float fbm(vec2 p) {
 }
 
 void main() {
-  vec2 uv = clamp(uCamCenter + (vUv - 0.5) / uCamZoom, vec2(0.0), vec2(1.0));
+  vec2 worldUv = uCamCenter + (vUv - 0.5) / uCamZoom;
+  vec2 uv = clamp(worldUv, vec2(0.0), vec2(1.0));
   vec4 field = texture2D(uFlowMap, uv);
   vec2 flow = vec2((field.r - 0.25) / 0.38, (field.g - 0.5) / 0.38);
   float sdf = (field.b - 0.35) / 8.0;
   float contourClarity = field.a; // Follows the organic advancing/retreating contour of the mound
   float effClarity = contourClarity * uWaterReveal;
 
-  vec2 tcDiff = (vUv - uTextClear.xy) / max(vec2(0.001), uTextClear.zw * 1.75);
-  float waterClear = uTextClearStrength > 0.005
-    ? (1.0 - smoothstep(0.30, 1.30, length(tcDiff))) * uTextClearStrength
-    : 0.0;
-
-  vec2 p = vec2(uv.x * uAspect, uv.y);
+  vec2 p = vec2(worldUv.x * uAspect, worldUv.y);
   vec2 adv = p - flow * uTime * 0.18;
   float waveA = fbm(adv * vec2(2.3, 6.2) + vec2(0.0, uTime * 0.04));
   float waveB = fbm(adv * vec2(4.4, 11.0) - flow * uTime * 0.14);
-  float ripples = mix(waveA * 0.6 + waveB * 0.4, 0.5, waterClear);
+  float ripples = waveA * 0.6 + waveB * 0.4;
 
   // Richer warm amber inlet: #D99A3E at left border -> #E8BC72 near the bed
   vec3 amberEdge = vec3(0.851, 0.604, 0.243); // #D99A3E
@@ -81,7 +75,7 @@ void main() {
   float inletSpan = smoothstep(0.0, 0.38, uv.x);
   vec3 amberBase = mix(amberEdge, amberNear, inletSpan);
   vec3 turbidCol = mix(amberBase * 0.96, amberBase * 1.04, ripples * 0.75 + 0.12);
-  turbidCol = mix(turbidCol, amberEdge * 0.90, smoothstep(0.56, 0.92, waveB) * 0.22 * (1.0 - effClarity) * (1.0 - waterClear));
+  turbidCol = mix(turbidCol, amberEdge * 0.90, smoothstep(0.56, 0.92, waveB) * 0.22 * (1.0 - effClarity));
 
   // Vivid treated water outlet: #BDE8F2 near the bed -> #4FB0D0 at right border
   vec3 outletNear = vec3(0.741, 0.910, 0.949); // #BDE8F2
@@ -94,7 +88,7 @@ void main() {
   float causticA = fbm(p * vec2(2.2, 3.4) + vec2(-uTime * 0.042, uTime * 0.024));
   float causticB = fbm(p * vec2(3.6, 4.9) + vec2(uTime * 0.028, -uTime * 0.032));
   float softCaustic = smoothstep(0.42, 0.82, causticA * 0.55 + causticB * 0.45);
-  clearCol += vec3(0.028, 0.042, 0.052) * softCaustic * smoothstep(0.55, 0.98, effClarity) * (1.0 - waterClear);
+  clearCol += vec3(0.028, 0.042, 0.052) * softCaustic * smoothstep(0.55, 0.98, effClarity);
 
   // Tighter neutral bridge inside the bed: reduces white haze while keeping amber->blue transition non-green
   vec3 neutralBridge = vec3(0.815, 0.848, 0.865);
@@ -103,15 +97,9 @@ void main() {
   vec3 waterCol = mix(turbidCol, neutralBridge, tIn);
   waterCol = mix(waterCol, clearCol, tOut);
 
-  // Smoothly lighten water within its own hue behind active scroll captions (>= 7:1 WCAG vs #14181B)
-  vec3 amberCalm = vec3(0.955, 0.855, 0.675);
-  vec3 blueCalm  = vec3(0.840, 0.945, 0.975);
-  vec3 calmBridge = mix(amberCalm, blueCalm, smoothstep(0.18, 0.82, effClarity));
-  waterCol = mix(waterCol, calmBridge, waterClear * 0.96);
-
   // Clean subtle crevice darkening only deep inside tight channels (reduced gray blur)
   float insideMound = smoothstep(0.08, 0.22, effClarity) * (1.0 - smoothstep(0.82, 0.96, effClarity));
-  float gapAO = smoothstep(0.012, -0.002, sdf) * insideMound * (1.0 - waterClear);
+  float gapAO = smoothstep(0.012, -0.002, sdf) * insideMound;
   waterCol *= 1.0 - gapAO * 0.26;
 
   gl_FragColor = vec4(waterCol, 1.0);
@@ -119,34 +107,17 @@ void main() {
 `;
 
 const SHADOW_VERT = `
-precision highp float;
 attribute vec2 aPos;
 attribute float aEdge;
 uniform vec2 uCamCenter;
 uniform float uCamZoom;
 uniform float uBedSettle;
-uniform vec4 uTextClear;
-uniform float uTextClearStrength;
 varying float vEdge;
-varying float vClearFade;
 void main() {
   vEdge = aEdge;
   float invSettle = 1.0 - clamp(uBedSettle, 0.0, 1.0);
   vec2 pos = aPos - vec2(0.0, 0.14 * pow(invSettle, 3.0));
   vec2 screenPos = (pos - uCamCenter) * uCamZoom + 0.5;
-  float clearFade = 1.0;
-  if (uTextClearStrength > 0.005) {
-    vec2 rel = (screenPos - uTextClear.xy) / max(vec2(0.001), uTextClear.zw);
-    float dist = length(rel);
-    if (dist < 1.24) {
-      vec2 dir = length(rel) > 0.001 ? normalize(rel) : vec2(-1.0, 0.0);
-      screenPos += dir * smoothstep(1.24, 0.20, dist) * 0.42 * uTextClearStrength * uTextClear.zw;
-      rel = (screenPos - uTextClear.xy) / max(vec2(0.001), uTextClear.zw);
-      dist = length(rel);
-    }
-    clearFade = mix(1.0, smoothstep(0.94, 1.18, dist), uTextClearStrength);
-  }
-  vClearFade = clearFade;
   vec2 clip = vec2(screenPos.x * 2.0 - 1.0, 1.0 - screenPos.y * 2.0);
   gl_Position = vec4(clip, 0.0, 1.0);
 }
@@ -155,16 +126,14 @@ void main() {
 const SHADOW_FRAG = `
 precision highp float;
 varying float vEdge;
-varying float vClearFade;
 uniform float uBedSettle;
 void main() {
-  float alpha = smoothstep(1.0, 0.44, vEdge) * 0.52 * smoothstep(0.25, 1.0, uBedSettle) * vClearFade;
+  float alpha = smoothstep(1.0, 0.44, vEdge) * 0.52 * smoothstep(0.25, 1.0, uBedSettle);
   gl_FragColor = vec4(0.055, 0.065, 0.075, alpha);
 }
 `;
 
 const GRAIN_VERT = `
-precision highp float;
 attribute vec2 aPos;
 attribute vec2 aLocal;
 attribute float aEdge;
@@ -173,15 +142,12 @@ attribute float aDepth;
 uniform vec2 uCamCenter;
 uniform float uCamZoom;
 uniform float uBedSettle;
-uniform vec4 uTextClear;
-uniform float uTextClearStrength;
 varying vec2 vUv;
 varying vec2 vLocal;
 varying float vEdge;
 varying float vSeed;
 varying float vDepth;
 varying float vSettle;
-varying float vClearFade;
 void main() {
   float delay = fract(aSeed * 7.3) * 0.34;
   float gp = clamp((uBedSettle - delay) / (1.0 - delay), 0.0, 1.0);
@@ -195,21 +161,6 @@ void main() {
   vDepth = aDepth;
   vSettle = ease;
   vec2 screenPos = (pos - uCamCenter) * uCamZoom + 0.5;
-  float clearFade = 1.0;
-  if (uTextClearStrength > 0.005) {
-    vec2 rel = (screenPos - uTextClear.xy) / max(vec2(0.001), uTextClear.zw);
-    float ang = atan(rel.y, rel.x);
-    float orgScale = 1.0 + 0.14 * sin(ang * 3.0 + aSeed * 6.28318);
-    float dist = length(rel) / orgScale;
-    if (dist < 1.28) {
-      vec2 dir = length(rel) > 0.001 ? normalize(rel) : vec2(-1.0, 0.0);
-      screenPos += dir * smoothstep(1.28, 0.20, dist) * 0.42 * uTextClearStrength * uTextClear.zw;
-      rel = (screenPos - uTextClear.xy) / max(vec2(0.001), uTextClear.zw);
-      dist = length(rel) / orgScale;
-    }
-    clearFade = mix(1.0, smoothstep(0.94, 1.18, dist), uTextClearStrength);
-  }
-  vClearFade = clearFade;
   vec2 clip = vec2(screenPos.x * 2.0 - 1.0, 1.0 - screenPos.y * 2.0);
   gl_Position = vec4(clip, 0.0, 1.0);
 }
@@ -223,7 +174,6 @@ varying float vEdge;
 varying float vSeed;
 varying float vDepth;
 varying float vSettle;
-varying float vClearFade;
 uniform float uAspect;
 uniform float uCamZoom;
 
@@ -346,8 +296,7 @@ void main() {
   float farMask = 1.0 - smoothstep(0.08, 0.22, vDepth);
   vec3 waterFog = mix(vec3(0.56, 0.46, 0.32), vec3(0.42, 0.68, 0.78), smoothstep(0.28, 0.72, vUv.x));
   col = mix(col, mix(col * 1.08, waterFog, 0.22), farMask);
-  float alpha = mix(1.0, smoothstep(1.0, 0.74, r) * 0.84, farMask) * smoothstep(0.0, 0.45, vSettle) * vClearFade;
-  if (alpha <= 0.005) discard;
+  float alpha = mix(1.0, smoothstep(1.0, 0.74, r) * 0.84, farMask) * smoothstep(0.0, 0.45, vSettle);
 
   gl_FragColor = vec4(col, alpha);
 }
@@ -366,8 +315,6 @@ varying float vAlpha;
 uniform float uAspect;
 uniform vec2 uCamCenter;
 uniform float uCamZoom;
-uniform vec4 uTextClear;
-uniform float uTextClearStrength;
 
 void main() {
   float r = aSizeRot.x;
@@ -380,13 +327,9 @@ void main() {
 
   vLocal = aLocal;
   vProps = aProps;
+  vAlpha = aAlpha;
+
   vec2 screenPos = (pos - uCamCenter) * uCamZoom + 0.5;
-  float impFade = 1.0;
-  if (uTextClearStrength > 0.005) {
-    vec2 rel = (screenPos - uTextClear.xy) / max(vec2(0.001), uTextClear.zw);
-    impFade = mix(1.0, smoothstep(0.88, 1.24, length(rel)), uTextClearStrength);
-  }
-  vAlpha = aAlpha * impFade;
   vec2 clip = vec2(screenPos.x * 2.0 - 1.0, 1.0 - screenPos.y * 2.0);
   gl_Position = vec4(clip, 0.0, 1.0);
 }
@@ -505,8 +448,6 @@ export class FiltrationRenderer {
       uCamCenter: gl.getUniformLocation(this.waterProg, 'uCamCenter'),
       uCamZoom: gl.getUniformLocation(this.waterProg, 'uCamZoom'),
       uWaterReveal: gl.getUniformLocation(this.waterProg, 'uWaterReveal'),
-      uTextClear: gl.getUniformLocation(this.waterProg, 'uTextClear'),
-      uTextClearStrength: gl.getUniformLocation(this.waterProg, 'uTextClearStrength'),
     };
 
     this.flowTex = gl.createTexture();
@@ -523,8 +464,6 @@ export class FiltrationRenderer {
       uCamCenter: gl.getUniformLocation(this.shadowProg, 'uCamCenter'),
       uCamZoom: gl.getUniformLocation(this.shadowProg, 'uCamZoom'),
       uBedSettle: gl.getUniformLocation(this.shadowProg, 'uBedSettle'),
-      uTextClear: gl.getUniformLocation(this.shadowProg, 'uTextClear'),
-      uTextClearStrength: gl.getUniformLocation(this.shadowProg, 'uTextClearStrength'),
     };
 
     this.grainProg = createProgram(gl, GRAIN_VERT, GRAIN_FRAG);
@@ -538,8 +477,6 @@ export class FiltrationRenderer {
       uCamCenter: gl.getUniformLocation(this.grainProg, 'uCamCenter'),
       uCamZoom: gl.getUniformLocation(this.grainProg, 'uCamZoom'),
       uBedSettle: gl.getUniformLocation(this.grainProg, 'uBedSettle'),
-      uTextClear: gl.getUniformLocation(this.grainProg, 'uTextClear'),
-      uTextClearStrength: gl.getUniformLocation(this.grainProg, 'uTextClearStrength'),
     };
 
     this.layerBuffers = [];
@@ -554,8 +491,6 @@ export class FiltrationRenderer {
       uAspect: gl.getUniformLocation(this.impProg, 'uAspect'),
       uCamCenter: gl.getUniformLocation(this.impProg, 'uCamCenter'),
       uCamZoom: gl.getUniformLocation(this.impProg, 'uCamZoom'),
-      uTextClear: gl.getUniformLocation(this.impProg, 'uTextClear'),
-      uTextClearStrength: gl.getUniformLocation(this.impProg, 'uTextClearStrength'),
     };
     this.impBuf = gl.createBuffer();
     this.impVertexData = new Float32Array(this.impurities.count * 6 * 11);
@@ -624,25 +559,15 @@ export class FiltrationRenderer {
     return true;
   }
 
-  render(
-    timeSec,
-    cam = { x: 0.5, y: 0.5, zoom: 1.0 },
-    intro = { bedSettle: 1, waterReveal: 1 },
-    textClear = { cx: 0.5, cy: 0.5, rx: 0.01, ry: 0.01, strength: 0 }
-  ) {
+  render(timeSec, cam = { x: 0.5, y: 0.5, zoom: 1.0 }, intro = { bedSettle: 1, waterReveal: 1 }) {
     if (this.mode === 'webgl') {
-      this.renderWebGL(timeSec, cam, intro, textClear);
+      this.renderWebGL(timeSec, cam, intro);
     } else {
       this.renderCanvas2D(cam, intro);
     }
   }
 
-  renderWebGL(
-    timeSec,
-    cam,
-    intro = { bedSettle: 1, waterReveal: 1 },
-    textClear = { cx: 0.5, cy: 0.5, rx: 0.01, ry: 0.01, strength: 0 }
-  ) {
+  renderWebGL(timeSec, cam, intro = { bedSettle: 1, waterReveal: 1 }) {
     if (!this.syncViewport()) return;
     const gl = this.gl;
     const camX = cam.x ?? 0.5;
@@ -650,11 +575,6 @@ export class FiltrationRenderer {
     const camZ = cam.zoom ?? 1.0;
     const bedSettle = intro?.bedSettle ?? 1.0;
     const waterReveal = intro?.waterReveal ?? 1.0;
-    const tcX = textClear?.cx ?? 0.5;
-    const tcY = textClear?.cy ?? 0.5;
-    const tcRx = textClear?.rx ?? 0.01;
-    const tcRy = textClear?.ry ?? 0.01;
-    const tcS = textClear?.strength ?? 0.0;
 
     // #F4F7F8 ice white clear background
     gl.clearColor(0.957, 0.969, 0.973, 1.0);
@@ -674,8 +594,6 @@ export class FiltrationRenderer {
     gl.uniform2f(this.waterLocs.uCamCenter, camX, camY);
     gl.uniform1f(this.waterLocs.uCamZoom, camZ);
     gl.uniform1f(this.waterLocs.uWaterReveal, waterReveal);
-    gl.uniform4f(this.waterLocs.uTextClear, tcX, tcY, tcRx, tcRy);
-    gl.uniform1f(this.waterLocs.uTextClearStrength, tcS);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.disableVertexAttribArray(this.waterLocs.aPos);
 
@@ -694,8 +612,6 @@ export class FiltrationRenderer {
         gl.uniform2f(this.shadowLocs.uCamCenter, camX, camY);
         gl.uniform1f(this.shadowLocs.uCamZoom, camZ);
         gl.uniform1f(this.shadowLocs.uBedSettle, bedSettle);
-        gl.uniform4f(this.shadowLocs.uTextClear, tcX, tcY, tcRx, tcRy);
-        gl.uniform1f(this.shadowLocs.uTextClearStrength, tcS);
         gl.drawArrays(gl.TRIANGLES, 0, lb.shadowCount);
         gl.disableVertexAttribArray(this.shadowLocs.aPos);
         gl.disableVertexAttribArray(this.shadowLocs.aEdge);
@@ -719,8 +635,6 @@ export class FiltrationRenderer {
         gl.uniform2f(this.grainLocs.uCamCenter, camX, camY);
         gl.uniform1f(this.grainLocs.uCamZoom, camZ);
         gl.uniform1f(this.grainLocs.uBedSettle, bedSettle);
-        gl.uniform4f(this.grainLocs.uTextClear, tcX, tcY, tcRx, tcRy);
-        gl.uniform1f(this.grainLocs.uTextClearStrength, tcS);
         gl.drawArrays(gl.TRIANGLES, 0, lb.grainCount);
 
         gl.disableVertexAttribArray(this.grainLocs.aPos);
@@ -794,8 +708,6 @@ export class FiltrationRenderer {
       gl.uniform1f(this.impLocs.uAspect, this.bed.aspect);
       gl.uniform2f(this.impLocs.uCamCenter, camX, camY);
       gl.uniform1f(this.impLocs.uCamZoom, camZ);
-      gl.uniform4f(this.impLocs.uTextClear, tcX, tcY, tcRx, tcRy);
-      gl.uniform1f(this.impLocs.uTextClearStrength, tcS);
       gl.drawArrays(gl.TRIANGLES, 0, vertCount);
 
       gl.disableVertexAttribArray(this.impLocs.aLocal);
