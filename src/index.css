@@ -399,12 +399,20 @@ button {
   text-shadow: 0 1px 18px rgba(244, 247, 248, 0.42);
 }
 
-/* Scroll stage floating single-sentence caption — clean dark ink with soft diffuse halo */
+/* Scroll stage floating single-sentence caption — snug light frosted glass card */
 .qm-story-caption-wrap {
   position: absolute;
   left: clamp(20px, 5vw, 72px);
-  bottom: clamp(48px, 8.5vh, 76px);
-  max-width: min(560px, calc(100vw - 40px));
+  bottom: clamp(44px, 8vh, 72px);
+  width: fit-content;
+  max-width: calc(100vw - 40px);
+  padding: clamp(20px, 2.6vw, 28px) clamp(24px, 3vw, 34px);
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.90);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 16px 40px rgba(20, 24, 27, 0.14);
   z-index: 2;
   pointer-events: auto;
   transition: opacity 0.35s ease, transform 0.35s ease;
@@ -422,11 +430,12 @@ button {
 .qm-story-sentence {
   font-family: var(--font-sans);
   font-weight: 600;
-  font-size: clamp(1.55rem, 3.2vw, 2.75rem);
-  line-height: 1.12;
+  font-size: clamp(1.45rem, 2.8vw, 2.45rem);
+  line-height: 1.15;
   letter-spacing: -0.025em;
   color: var(--graphite);
-  text-shadow: 0 2px 28px rgba(244, 247, 248, 0.52);
+  max-width: 34ch;
+  text-shadow: none;
 }
 
 /* Reduced motion static story fallback */
@@ -1113,7 +1122,10 @@ button {
   .qm-story-caption-wrap--right {
     left: 20px;
     right: 20px;
-    bottom: 36px;
+    bottom: 28px;
+    max-width: calc(100vw - 40px);
+    padding: 18px 20px;
+    border-radius: 22px;
     text-align: left;
     align-items: flex-start;
   }

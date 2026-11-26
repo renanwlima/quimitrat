@@ -316,17 +316,21 @@ void main() {
   float diffKey = max(dot(N, keyDir), 0.0);
   float diffFill = max(dot(N, fillDir), 0.0);
 
-  // Dark graphite (never pure black) so surface relief & crevices remain clear
-  float toneVar = 0.84 + fract(vSeed * 17.3) * 0.32;
-  vec3 baseDark = vec3(0.068, 0.078, 0.088);
-  vec3 midChar  = vec3(0.145, 0.162, 0.178) * toneVar;
-  vec3 highChar = vec3(0.285, 0.308, 0.332) * toneVar;
+  // Granulado (uKind < 0.5): lighter medium-dark graphite (#3A4046) with wider per-grain variation;
+  // Po and Pellet (uKind >= 0.5): unchanged palette
+  float toneVar = uKind < 0.5
+    ? 0.74 + fract(vSeed * 17.3) * 0.50
+    : 0.84 + fract(vSeed * 17.3) * 0.32;
+  vec3 baseDark = uKind < 0.5 ? vec3(0.110, 0.125, 0.140) : vec3(0.068, 0.078, 0.088);
+  vec3 midChar  = (uKind < 0.5 ? vec3(0.227, 0.251, 0.275) : vec3(0.145, 0.162, 0.178)) * toneVar;
+  vec3 highChar = (uKind < 0.5 ? vec3(0.380, 0.410, 0.440) : vec3(0.285, 0.308, 0.332)) * toneVar;
 
   vec3 col = baseDark + midChar * (0.28 + diffKey * 0.85) + highChar * pow(diffKey, 1.55) * 0.44;
-  col += vec3(0.052, 0.060, 0.070) * diffFill * 0.40;
+  col += vec3(0.052, 0.060, 0.070) * diffFill * (uKind < 0.5 ? 0.52 : 0.40);
 
   float fresnel = pow(1.0 - max(N.z, 0.0), 2.0);
-  col += vec3(0.095, 0.108, 0.122) * fresnel * diffKey * (0.45 + 0.55 * vEdge);
+  float rimGain = uKind < 0.5 ? 0.145 : 0.095;
+  col += vec3(rimGain, rimGain * 1.12, rimGain * 1.24) * fresnel * (0.25 + 0.75 * diffKey) * (0.45 + 0.55 * vEdge);
 
   col *= mix(0.76, 1.16, grit * 0.62 + micro * 0.38);
   if (uKind > 1.5) {
@@ -336,8 +340,10 @@ void main() {
 
   // Inter-piece contact occlusion & floor base shadow
   float groundAO = smoothstep(0.0, 0.11, vHeight);
-  float innerAO = smoothstep(0.08, 0.48, vRadial + vHeight * 0.9);
-  col *= mix(0.66, 1.0, groundAO) * mix(0.74, 1.0, innerAO);
+  float innerAO = smoothstep(0.06, 0.46, vRadial + vHeight * 0.9);
+  float aoFloor = uKind < 0.5 ? 0.72 : 0.66;
+  float aoInner = uKind < 0.5 ? 0.78 : 0.74;
+  col *= mix(aoFloor, 1.0, groundAO) * mix(aoInner, 1.0, innerAO);
 
   gl_FragColor = vec4(col, vAlpha);
 }
@@ -374,63 +380,97 @@ function pushShadowDisc(arr, center, radius, anim) {
   }
 }
 
+function createSubdividedIcosphere() {
+  const t = (1 + Math.sqrt(5)) / 2;
+  const rawVerts = [
+    [-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0],
+    [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t],
+    [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1],
+  ].map(([x, y, z]) => {
+    const l = Math.hypot(x, y, z) || 1;
+    return [x / l, y / l, z / l];
+  });
+
+  const baseTris = [
+    [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
+    [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+    [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
+    [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
+  ];
+
+  const verts = rawVerts.slice();
+  const midCache = new Map();
+  const midpoint = (a, b) => {
+    const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+    if (midCache.has(key)) return midCache.get(key);
+    const va = verts[a];
+    const vb = verts[b];
+    const mx = (va[0] + vb[0]) * 0.5;
+    const my = (va[1] + vb[1]) * 0.5;
+    const mz = (va[2] + vb[2]) * 0.5;
+    const l = Math.hypot(mx, my, mz) || 1;
+    const idx = verts.length;
+    verts.push([mx / l, my / l, mz / l]);
+    midCache.set(key, idx);
+    return idx;
+  };
+
+  // 1 subdivision -> 42 vertices, 80 triangles per grain (no large flat faces)
+  const faces = [];
+  for (const [i0, i1, i2] of baseTris) {
+    const a = midpoint(i0, i1);
+    const b = midpoint(i1, i2);
+    const c = midpoint(i2, i0);
+    faces.push([i0, a, c], [i1, b, a], [i2, c, b], [a, b, c]);
+  }
+  return { verts, faces };
+}
+
 function buildGranulado3D() {
   const rng = mulberry32(62001);
   const verts = [];
   const shadows = [];
+  const { verts: icoDirs, faces } = createSubdividedIcosphere();
 
-  // Faceted irregular 3D rock polyhedron (~3x larger macro grains)
-  const baseDirs = [
-    [0, 1, 0],
-    [1, 0.35, 0], [0.5, 0.35, 0.866], [-0.5, 0.35, 0.866], [-1, 0.35, 0], [-0.5, 0.35, -0.866], [0.5, 0.35, -0.866],
-    [0.866, -0.35, 0.5], [0, -0.35, 1], [-0.866, -0.35, 0.5], [-0.866, -0.35, -0.5], [0, -0.35, -1], [0.866, -0.35, -0.5],
-    [0, -1, 0],
-  ];
-  const faces = [
-    [0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5], [0, 5, 6], [0, 6, 1],
-    [1, 7, 2], [2, 7, 8], [2, 8, 3], [3, 8, 9], [3, 9, 4], [4, 9, 10], [4, 10, 5], [5, 10, 11], [5, 11, 6], [6, 11, 12], [6, 12, 1], [1, 12, 7],
-    [13, 8, 7], [13, 9, 8], [13, 10, 9], [13, 11, 10], [13, 12, 11], [13, 7, 12],
-  ];
-
-  // 1) Dense solid inner rock core so zero gaps show through the center of the mound
+  // 1) Compact inner core (prevents studio background leaking through central crevices)
   const items = [];
   const coreRings = [
-    { rad: 0.0, count: 1, yBase: 0.24, sz: 0.14 },
-    { rad: 0.14, count: 6, yBase: 0.19, sz: 0.125 },
-    { rad: 0.28, count: 11, yBase: 0.13, sz: 0.115 },
-    { rad: 0.42, count: 16, yBase: 0.075, sz: 0.105 },
+    { rad: 0.0, count: 1, yBase: 0.14, sz: 0.092 },
+    { rad: 0.14, count: 6, yBase: 0.10, sz: 0.085 },
+    { rad: 0.28, count: 10, yBase: 0.06, sz: 0.078 },
   ];
   for (const ring of coreRings) {
     for (let k = 0; k < ring.count; k++) {
       const a = (k / ring.count) * Math.PI * 2 + rng() * 0.4;
       items.push({
         x: Math.cos(a) * ring.rad,
-        y: ring.yBase + rng() * 0.04,
+        y: ring.yBase + rng() * 0.03,
         z: Math.sin(a) * ring.rad,
-        size: ring.sz * (0.9 + rng() * 0.2),
+        size: ring.sz * (0.9 + rng() * 0.18),
         loose: false,
       });
     }
   }
 
-  // 2) ~210 macro multi-layer surface rock chunks (~3x bigger, varied shapes)
-  for (let i = 0; i < 210; i++) {
-    const u = Math.pow(rng(), 0.58);
+  // 2) ~275 slightly smaller, more numerous grains in a lower, wider, more open mound
+  //    so individual grain silhouettes & contours stand out clearly across the center
+  for (let i = 0; i < 275; i++) {
+    const u = Math.pow(rng(), 0.56);
     const theta = rng() * Math.PI * 2;
-    const radXZ = u * 0.62;
+    const radXZ = u * 0.65;
     const x = Math.cos(theta) * radXZ;
     const z = Math.sin(theta) * radXZ;
-    const domeH = 0.44 * Math.pow(Math.max(0, 1 - Math.pow(radXZ / 0.65, 1.7)), 0.85);
-    const size = 0.048 + rng() * 0.046;
-    const y = Math.max(size * 0.44, (0.24 + rng() * 0.76) * domeH);
+    const domeH = 0.34 * Math.pow(Math.max(0, 1 - Math.pow(radXZ / 0.68, 1.55)), 0.88);
+    const size = 0.036 + rng() * 0.026;
+    const y = Math.max(size * 0.44, (0.34 + rng() * 0.66) * domeH);
     items.push({ x, y, z, size, loose: false });
   }
 
-  // 3) Few loose granules resting right next to the base (none floating)
-  for (let i = 0; i < 14; i++) {
+  // 3) ~18 loose granules resting around the base perimeter
+  for (let i = 0; i < 18; i++) {
     const theta = rng() * Math.PI * 2;
-    const radXZ = 0.64 + rng() * 0.14;
-    const size = 0.036 + rng() * 0.026;
+    const radXZ = 0.66 + rng() * 0.14;
+    const size = 0.028 + rng() * 0.022;
     items.push({
       x: Math.cos(theta) * radXZ,
       y: size * 0.42,
@@ -442,21 +482,40 @@ function buildGranulado3D() {
 
   for (const it of items) {
     const seed = rng();
-    const delay = Math.min(0.48, (it.y / 0.46) * 0.36 + rng() * 0.12);
-    const fallH = 0.30 + rng() * 0.18;
+    const delay = Math.min(0.48, (it.y / 0.36) * 0.36 + rng() * 0.12);
+    const fallH = 0.28 + rng() * 0.18;
     const anim = [delay, fallH, seed];
     const center = [it.x, it.y, it.z];
 
-    const rx = it.size * (0.78 + rng() * 0.46);
-    const ry = it.size * (0.68 + rng() * 0.42);
-    const rz = it.size * (0.78 + rng() * 0.46);
+    const rx = it.size * (0.80 + rng() * 0.42);
+    const ry = it.size * (0.72 + rng() * 0.38);
+    const rz = it.size * (0.80 + rng() * 0.42);
     const ay = rng() * Math.PI * 2;
     const ax = (rng() - 0.5) * 1.4;
     const cy = Math.cos(ay), sy = Math.sin(ay);
     const cx = Math.cos(ax), sx = Math.sin(ax);
 
-    const pts = baseDirs.map(([dx, dy, dz]) => {
-      const m = 0.72 + rng() * 0.46;
+    // Per-grain multi-harmonic broken rock deformation + two cleaved planes
+    const c1 = [rng() - 0.5, rng() - 0.5, rng() - 0.5];
+    const c1l = Math.hypot(c1[0], c1[1], c1[2]) || 1;
+    c1[0] /= c1l; c1[1] /= c1l; c1[2] /= c1l;
+    const c2 = [rng() - 0.5, rng() - 0.5, rng() - 0.5];
+    const c2l = Math.hypot(c2[0], c2[1], c2[2]) || 1;
+    c2[0] /= c2l; c2[1] /= c2l; c2[2] /= c2l;
+    const ph1 = rng() * Math.PI * 2;
+    const ph2 = rng() * Math.PI * 2;
+
+    const pts = icoDirs.map(([dx, dy, dz]) => {
+      let m =
+        0.92 +
+        0.14 * Math.sin(dx * 3.1 + dy * 2.7 + ph1) +
+        0.10 * Math.cos(dz * 3.7 - dy * 2.9 + ph2) +
+        (rng() - 0.5) * 0.11;
+      const dot1 = dx * c1[0] + dy * c1[1] + dz * c1[2];
+      const dot2 = dx * c2[0] + dy * c2[1] + dz * c2[2];
+      if (dot1 > 0.42) m *= 1.0 - (dot1 - 0.42) * 0.44;
+      if (dot2 > 0.52) m *= 1.0 - (dot2 - 0.52) * 0.38;
+
       const vx = dx * m * rx;
       const vy = dy * m * ry;
       const vz = dz * m * rz;
@@ -467,6 +526,11 @@ function buildGranulado3D() {
       return [x2, y1, z2];
     });
 
+    const radialNorms = pts.map(([px, py, pz]) => {
+      const l = Math.hypot(px, py, pz) || 1;
+      return [px / l, py / l, pz / l];
+    });
+
     for (let f = 0; f < faces.length; f++) {
       const [i0, i1, i2] = faces[f];
       const p0 = pts[i0], p1 = pts[i1], p2 = pts[i2];
@@ -475,10 +539,39 @@ function buildGranulado3D() {
       let nx = uy * vz - uz * vy;
       let ny = uz * vx - ux * vz;
       let nz = ux * vy - uy * vx;
+
+      // Guarantee outward-pointing face normal relative to grain center
+      const mx = (p0[0] + p1[0] + p2[0]) / 3;
+      const my = (p0[1] + p1[1] + p2[1]) / 3;
+      const mz = (p0[2] + p1[2] + p2[2]) / 3;
+      if (nx * mx + ny * my + nz * mz < 0) {
+        nx = -nx; ny = -ny; nz = -nz;
+      }
       const len = Math.hypot(nx, ny, nz) || 1;
       nx /= len; ny /= len; nz /= len;
-      const n = [nx, ny, nz];
-      pushTri(verts, center, p0, p1, p2, n, n, n, anim, 0.9, 0.9, 0.9);
+
+      const blendN = (rn) => {
+        const bx = nx * 0.72 + rn[0] * 0.28;
+        const by = ny * 0.72 + rn[1] * 0.28;
+        const bz = nz * 0.72 + rn[2] * 0.28;
+        const bl = Math.hypot(bx, by, bz) || 1;
+        return [bx / bl, by / bl, bz / bl];
+      };
+
+      pushTri(
+        verts,
+        center,
+        p0,
+        p1,
+        p2,
+        blendN(radialNorms[i0]),
+        blendN(radialNorms[i1]),
+        blendN(radialNorms[i2]),
+        anim,
+        0.92,
+        0.92,
+        0.92
+      );
     }
 
     if (it.loose || it.y < 0.12) {
