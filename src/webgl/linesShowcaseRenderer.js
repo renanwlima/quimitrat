@@ -9,6 +9,8 @@
  *   resting strictly outside the base perimeter on the stone bench (zero squares/diamonds/rings)
  */
 
+import { loadCarbonPbrTextures } from './pbrTextures';
+
 const STUDIO_VERT = `
 precision highp float;
 attribute vec2 aPos;
@@ -215,6 +217,7 @@ uniform float uMode; // 0=rest, 1=in, -1=out
 uniform float uKind; // 0=granulado, 1=po, 2=pellet
 varying vec3 vObjPos;
 varying vec3 vWorldNormal;
+varying vec3 vLocalNormal;
 varying float vSeed;
 varying float vEdge;
 varying float vAlpha;
@@ -288,12 +291,16 @@ void main() {
   float sy = (y2 * fov) / pz - 0.17;
   float ndcZ = clamp(0.5 - z2 * 0.35, -0.95, 0.90);
 
-  // Per-piece unique object-local offset so adjacent chunks never repeat texture
+  // Per-piece unique object-local offset & scale so adjacent chunks never repeat texture
   float angObj = seed * 6.28318 * 3.1;
   float cO = cos(angObj);
   float sO = sin(angObj);
   vec3 rotLocal = vec3(aLocalPos.x * cO - aLocalPos.z * sO, aLocalPos.y, aLocalPos.x * sO + aLocalPos.z * cO);
-  vObjPos = rotLocal * (uKind > 0.5 && uKind < 1.5 ? 8.5 : 14.0) + vec3(fract(seed * 13.7) * 31.0, fract(seed * 29.1) * 47.0, fract(seed * 7.3) * 19.0);
+  vec3 rotNorm = vec3(aNormal.x * cO - aNormal.z * sO, aNormal.y, aNormal.x * sO + aNormal.z * cO);
+  vLocalNormal = normalize(rotNorm);
+  float granScale = 28.0 + fract(seed * 7.3) * 18.0;
+  vObjPos = rotLocal * (uKind < 0.5 ? granScale : (uKind < 1.5 ? 8.5 : 14.0))
+    + vec3(fract(seed * 13.7) * 7.3, fract(seed * 29.1) * 11.7, fract(seed * 7.3) * 5.9);
   vWorldNormal = normalize(vec3(nx1, ny2, nz2));
   vSeed = seed;
   vEdge = aEdge;
@@ -308,12 +315,24 @@ const MESH_3D_FRAG = `
 precision highp float;
 varying vec3 vObjPos;
 varying vec3 vWorldNormal;
+varying vec3 vLocalNormal;
 varying float vSeed;
 varying float vEdge;
 varying float vAlpha;
 varying float vHeight;
 varying float vRadial;
 uniform float uKind;
+uniform sampler2D uTexColor;
+uniform sampler2D uTexNormal;
+uniform sampler2D uTexRough;
+uniform sampler2D uTexAO;
+
+vec4 triplanarSample(sampler2D tex, vec3 p, vec3 w) {
+  vec4 cx = texture2D(tex, p.yz);
+  vec4 cy = texture2D(tex, p.xz);
+  vec4 cz = texture2D(tex, p.xy);
+  return cx * w.x + cy * w.y + cz * w.z;
+}
 
 float hash31(vec3 p) {
   return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
@@ -378,6 +397,70 @@ void main() {
 
   vec3 N = normalize(vWorldNormal);
   vec3 p = vObjPos;
+
+  // Granulado: dual-scale photographic CC0 PBR triplanar matching crushed activated carbon reference
+  if (uKind < 0.5) {
+    vec3 blendW = pow(abs(normalize(vLocalNormal)), vec3(4.0));
+    blendW /= max(dot(blendW, vec3(1.0)), 0.0001);
+
+    vec3 pFine = p * 2.5 + vec3(2.3, 4.1, 1.7);
+    vec3 texCol = mix(
+      triplanarSample(uTexColor, p, blendW).rgb,
+      triplanarSample(uTexColor, pFine, blendW).rgb,
+      0.42
+    );
+    vec3 mapNBase = triplanarSample(uTexNormal, p, blendW).xyz * 2.0 - 1.0;
+    vec3 mapNFine = triplanarSample(uTexNormal, pFine, blendW).xyz * 2.0 - 1.0;
+    vec3 mapN = normalize(mapNBase * 0.65 + mapNFine * 0.55);
+    float rough = mix(
+      triplanarSample(uTexRough, p, blendW).r,
+      triplanarSample(uTexRough, pFine, blendW).r,
+      0.40
+    );
+    float ao = triplanarSample(uTexAO, p, blendW).r;
+
+    vec3 t1 = normalize(abs(N.y) < 0.99 ? cross(vec3(0.0, 1.0, 0.0), N) : cross(vec3(1.0, 0.0, 0.0), N));
+    vec3 t2 = cross(N, t1);
+    N = normalize(N + t1 * (mapN.x * 0.95) + t2 * (mapN.y * 0.95));
+
+    vec3 keyDir = normalize(vec3(-0.82, 0.44, 0.36));
+    vec3 fillDir = normalize(vec3(0.64, 0.28, -0.58));
+    float diffKey = max(dot(N, keyDir), 0.0);
+    float diffFill = max(dot(N, fillDir), 0.0);
+
+    float luma = dot(texCol, vec3(0.299, 0.587, 0.114));
+    float rockShade = mix(0.24, 1.18, smoothstep(0.18, 0.72, luma));
+    float toneVar = 0.76 + fract(vSeed * 17.3) * 0.44;
+
+    vec3 baseDark = vec3(0.016, 0.018, 0.021);
+    vec3 midChar  = vec3(0.092, 0.098, 0.106) * toneVar * rockShade;
+    vec3 highChar = vec3(0.260, 0.275, 0.290) * toneVar * rockShade;
+
+    vec3 warmTint = vec3(1.05, 1.01, 0.95);
+    vec3 coolFill = vec3(0.55, 0.78, 0.86);
+
+    vec3 col = baseDark + midChar * (0.16 + diffKey * 0.94) * warmTint + highChar * pow(diffKey, 1.70) * 0.48 * warmTint;
+    col += vec3(0.042, 0.052, 0.062) * coolFill * diffFill * 0.36;
+
+    // ~22% of broken charcoal pieces show glassy/vitreous conchoidal carbon glint
+    vec3 halfDir = normalize(keyDir + vec3(0.0, 0.0, 1.0));
+    float vitreous = smoothstep(0.72, 0.92, fract(vSeed * 41.7));
+    float specGate = clamp(1.08 - rough * 0.70, 0.18, 1.0);
+    float microGlint = pow(max(dot(N, halfDir), 0.0), 40.0) * (0.14 + 0.56 * vitreous) * specGate;
+    col += vec3(0.32, 0.33, 0.34) * warmTint * microGlint;
+
+    float fresnel = pow(1.0 - max(N.z, 0.0), 2.1);
+    col += vec3(0.140, 0.152, 0.165) * fresnel * (0.25 + 0.75 * diffKey) * (0.45 + 0.55 * vEdge);
+
+    col *= mix(0.28, 1.08, ao);
+
+    float groundAO = smoothstep(0.0, 0.09, vHeight);
+    float innerAO = smoothstep(0.06, 0.46, vRadial + vHeight * 0.9);
+    col *= mix(0.48, 1.0, groundAO) * mix(0.58, 1.0, innerAO);
+
+    gl_FragColor = vec4(col, vAlpha);
+    return;
+  }
 
   float eps = 0.048;
   float cavC, cavX, cavY, gritC, unusedG;
@@ -571,9 +654,9 @@ function pushShadowDisc(arr, center, radius, anim) {
   }
 }
 
-function createSubdividedIcosphere() {
+function createBaseIcosphere() {
   const t = (1 + Math.sqrt(5)) / 2;
-  const rawVerts = [
+  const verts = [
     [-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0],
     [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t],
     [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1],
@@ -582,37 +665,12 @@ function createSubdividedIcosphere() {
     return [x / l, y / l, z / l];
   });
 
-  const baseTris = [
+  const faces = [
     [0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11],
     [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
     [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9],
     [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1],
   ];
-
-  const verts = rawVerts.slice();
-  const midCache = new Map();
-  const midpoint = (a, b) => {
-    const key = a < b ? `${a}_${b}` : `${b}_${a}`;
-    if (midCache.has(key)) return midCache.get(key);
-    const va = verts[a];
-    const vb = verts[b];
-    const mx = (va[0] + vb[0]) * 0.5;
-    const my = (va[1] + vb[1]) * 0.5;
-    const mz = (va[2] + vb[2]) * 0.5;
-    const l = Math.hypot(mx, my, mz) || 1;
-    const idx = verts.length;
-    verts.push([mx / l, my / l, mz / l]);
-    midCache.set(key, idx);
-    return idx;
-  };
-
-  const faces = [];
-  for (const [i0, i1, i2] of baseTris) {
-    const a = midpoint(i0, i1);
-    const b = midpoint(i1, i2);
-    const c = midpoint(i2, i0);
-    faces.push([i0, a, c], [i1, b, a], [i2, c, b], [a, b, c]);
-  }
   return { verts, faces };
 }
 
@@ -620,13 +678,15 @@ function buildGranulado3D() {
   const rng = mulberry32(62001);
   const verts = [];
   const shadows = [];
-  const { verts: icoDirs, faces } = createSubdividedIcosphere();
+  const { verts: icoDirs, faces } = createBaseIcosphere();
 
   const items = [];
+  // Dense packed base core filling mound interior so no light leaks through gaps
   const coreRings = [
-    { rad: 0.0, count: 1, yBase: 0.13, sz: 0.090 },
-    { rad: 0.14, count: 6, yBase: 0.095, sz: 0.084 },
-    { rad: 0.28, count: 10, yBase: 0.055, sz: 0.078 },
+    { rad: 0.0, count: 2, yBase: 0.09, sz: 0.068 },
+    { rad: 0.11, count: 8, yBase: 0.065, sz: 0.062 },
+    { rad: 0.23, count: 14, yBase: 0.038, sz: 0.056 },
+    { rad: 0.36, count: 18, yBase: 0.018, sz: 0.048 },
   ];
   for (const ring of coreRings) {
     for (let k = 0; k < ring.count; k++) {
@@ -636,41 +696,54 @@ function buildGranulado3D() {
         y: ring.yBase + rng() * 0.025,
         z: Math.sin(a) * ring.rad,
         size: ring.sz * (0.9 + rng() * 0.18),
+        domeLimit: 0.45,
         grounded: false,
       });
     }
   }
 
-  for (let i = 0; i < 275; i++) {
+  // ~640 smaller sieved activated-carbon grains forming a compact tall central mound matching Po's volume
+  for (let i = 0; i < 640; i++) {
     const u = Math.pow(rng(), 0.56);
     const theta = rng() * Math.PI * 2;
-    const radXZ = u * 0.65;
+    const radXZ = u * 0.63;
     const x = Math.cos(theta) * radXZ;
     const z = Math.sin(theta) * radXZ;
-    const domeH = 0.34 * Math.pow(Math.max(0, 1 - Math.pow(radXZ / 0.68, 1.55)), 0.88);
-    const size = 0.036 + rng() * 0.026;
-    const rawY = (0.28 + rng() * 0.72) * domeH;
-    items.push({ x, y: rawY, z, size, grounded: rawY < size * 0.95 || radXZ > 0.54 });
+    const domeH = 0.46 * Math.pow(Math.max(0, 1 - Math.pow(radXZ / 0.65, 1.48)), 0.90);
+    const size = 0.019 + rng() * 0.016;
+    const shellBias = rng() < 0.55 ? 0.72 + rng() * 0.28 : 0.14 + rng() * 0.58;
+    const rawY = shellBias * Math.max(0, domeH - size * 0.35);
+    items.push({
+      x,
+      y: rawY,
+      z,
+      size,
+      domeLimit: domeH,
+      grounded: rawY < size * 1.15 || radXZ > 0.55,
+    });
   }
 
-  for (let i = 0; i < 18; i++) {
+  // Grounded loose sieved grains along the outer base perimeter on y = 0
+  for (let i = 0; i < 42; i++) {
     const theta = rng() * Math.PI * 2;
-    const radXZ = 0.66 + rng() * 0.13;
-    const size = 0.028 + rng() * 0.022;
+    const radXZ = 0.63 + rng() * 0.14;
+    const size = 0.017 + rng() * 0.014;
     items.push({
       x: Math.cos(theta) * radXZ,
       y: 0,
       z: Math.sin(theta) * radXZ,
       size,
+      domeLimit: 0.04,
       grounded: true,
     });
   }
 
-  for (const it of items) {
+  for (let idx = 0; idx < items.length; idx++) {
+    const it = items[idx];
     const seed = rng();
-    const rx = it.size * (0.80 + rng() * 0.42);
-    const ry = it.size * (0.72 + rng() * 0.38);
-    const rz = it.size * (0.80 + rng() * 0.42);
+    const rx = it.size * (0.72 + rng() * 0.62);
+    const ry = it.size * (0.58 + rng() * 0.46);
+    const rz = it.size * (0.72 + rng() * 0.62);
     const ay = rng() * Math.PI * 2;
     const ax = (rng() - 0.5) * 1.4;
     const cy = Math.cos(ay), sy = Math.sin(ay);
@@ -691,11 +764,11 @@ function buildGranulado3D() {
         0.92 +
         0.14 * Math.sin(dx * 3.1 + dy * 2.7 + ph1) +
         0.10 * Math.cos(dz * 3.7 - dy * 2.9 + ph2) +
-        (rng() - 0.5) * 0.11;
+        (rng() - 0.5) * 0.12;
       const dot1 = dx * c1[0] + dy * c1[1] + dz * c1[2];
       const dot2 = dx * c2[0] + dy * c2[1] + dz * c2[2];
-      if (dot1 > 0.40) m *= 1.0 - (dot1 - 0.40) * 0.48;
-      if (dot2 > 0.50) m *= 1.0 - (dot2 - 0.50) * 0.42;
+      if (dot1 > 0.34) m *= 1.0 - (dot1 - 0.34) * 0.58;
+      if (dot2 > 0.44) m *= 1.0 - (dot2 - 0.44) * 0.50;
 
       const vx = dx * m * rx;
       const vy = dy * m * ry;
@@ -708,9 +781,12 @@ function buildGranulado3D() {
       return [x2, y1, z2];
     });
 
-    // Snap base & loose grains strictly onto the stone workbench (y = 0) so nothing floats
-    const centerY = it.grounded ? -minY + 0.001 : Math.max(-minY + 0.001, it.y);
-    const delay = Math.min(0.48, (centerY / 0.36) * 0.36 + rng() * 0.12);
+    // Strictly ground base pieces on y = 0 and clamp interior pieces inside the mound contour (zero floaters)
+    const minGroundedY = -minY + 0.001;
+    const centerY = it.grounded
+      ? minGroundedY
+      : Math.min(Math.max(minGroundedY, it.domeLimit), Math.max(minGroundedY, it.y));
+    const delay = Math.min(0.48, (centerY / 0.46) * 0.36 + rng() * 0.12);
     const fallH = 0.28 + rng() * 0.18;
     const anim = [delay, fallH, seed];
     const center = [it.x, centerY, it.z];
@@ -738,9 +814,9 @@ function buildGranulado3D() {
       nx /= len; ny /= len; nz /= len;
 
       const blendN = (rn) => {
-        const bx = nx * 0.76 + rn[0] * 0.24;
-        const by = ny * 0.76 + rn[1] * 0.24;
-        const bz = nz * 0.76 + rn[2] * 0.24;
+        const bx = nx * 0.94 + rn[0] * 0.06;
+        const by = ny * 0.94 + rn[1] * 0.06;
+        const bz = nz * 0.94 + rn[2] * 0.06;
         const bl = Math.hypot(bx, by, bz) || 1;
         return [bx / bl, by / bl, bz / bl];
       };
@@ -748,8 +824,8 @@ function buildGranulado3D() {
       pushTri(verts, center, p0, p1, p2, blendN(radialNorms[i0]), blendN(radialNorms[i1]), blendN(radialNorms[i2]), anim, 0.92, 0.92, 0.92);
     }
 
-    if (it.grounded || centerY < 0.10) {
-      pushShadowDisc(shadows, center, it.size, anim);
+    if (it.grounded || (centerY < 0.05 && idx % 2 === 0)) {
+      pushShadowDisc(shadows, center, it.size * 1.15, anim);
     }
   }
 
@@ -1059,6 +1135,7 @@ export class LinesShowcaseRenderer {
       this.gl = gl;
       this.initGL();
       this.uploadFormats();
+      this.warmUp();
     } catch (err) {
       console.warn('Lines showcase WebGL failed, falling back to simple studio floor:', err);
       this.gl = null;
@@ -1111,7 +1188,12 @@ export class LinesShowcaseRenderer {
       uAnimT: gl.getUniformLocation(this.meshProg, 'uAnimT'),
       uMode: gl.getUniformLocation(this.meshProg, 'uMode'),
       uKind: gl.getUniformLocation(this.meshProg, 'uKind'),
+      uTexColor: gl.getUniformLocation(this.meshProg, 'uTexColor'),
+      uTexNormal: gl.getUniformLocation(this.meshProg, 'uTexNormal'),
+      uTexRough: gl.getUniformLocation(this.meshProg, 'uTexRough'),
+      uTexAO: gl.getUniformLocation(this.meshProg, 'uTexAO'),
     };
+    this.pbrTex = loadCarbonPbrTextures(gl);
 
     this.dustProg = createProg(gl, DUST_3D_VERT, DUST_3D_FRAG);
     this.dustLocs = {
@@ -1197,6 +1279,7 @@ export class LinesShowcaseRenderer {
     }
 
     if (fb.vCount > 0) {
+      if (this.pbrTex) this.pbrTex.bind(0);
       gl.enable(gl.DEPTH_TEST);
       gl.depthMask(mode >= -0.5);
       gl.useProgram(this.meshProg);
@@ -1217,6 +1300,10 @@ export class LinesShowcaseRenderer {
       gl.uniform1f(this.meshLocs.uAnimT, animT);
       gl.uniform1f(this.meshLocs.uMode, mode);
       gl.uniform1f(this.meshLocs.uKind, fb.kind);
+      gl.uniform1i(this.meshLocs.uTexColor, 0);
+      gl.uniform1i(this.meshLocs.uTexNormal, 1);
+      gl.uniform1i(this.meshLocs.uTexRough, 2);
+      gl.uniform1i(this.meshLocs.uTexAO, 3);
       gl.drawArrays(gl.TRIANGLES, 0, fb.vCount);
       gl.disableVertexAttribArray(this.meshLocs.aRestCenter);
       gl.disableVertexAttribArray(this.meshLocs.aLocalPos);
@@ -1248,6 +1335,31 @@ export class LinesShowcaseRenderer {
       gl.disableVertexAttribArray(this.dustLocs.aProps);
       gl.depthMask(true);
     }
+  }
+
+  warmUp() {
+    const gl = this.gl;
+    if (!gl) return;
+    gl.viewport(0, 0, 2, 2);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(this.studioProg);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.studioQuad);
+    gl.enableVertexAttribArray(this.studioLocs.aPos);
+    gl.vertexAttribPointer(this.studioLocs.aPos, 2, gl.FLOAT, false, 0, 0);
+    gl.uniform1f(this.studioLocs.uAspect, 1.0);
+    gl.uniform1f(this.studioLocs.uYaw, 0.35);
+    gl.uniform1f(this.studioLocs.uPitch, 0.43);
+    gl.uniform2f(this.studioLocs.uCursor, 0.0, 0.0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disableVertexAttribArray(this.studioLocs.aPos);
+
+    for (const fmtKey of ['granulado', 'po', 'pellet']) {
+      this.drawFormat(fmtKey, 0.5, 1.0, 0.35, 0.43);
+    }
+
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    this.lastW = 0;
+    this.lastH = 0;
   }
 
   render({ timeSec, cursorX, cursorY, activeLine, prevLine, transElapsedMs, reducedMotion }) {
@@ -1322,6 +1434,7 @@ export class LinesShowcaseRenderer {
     if (this.meshProg) gl.deleteProgram(this.meshProg);
     if (this.dustProg) gl.deleteProgram(this.dustProg);
     if (this.studioQuad) gl.deleteBuffer(this.studioQuad);
+    if (this.pbrTex) this.pbrTex.destroy();
     if (this.formatBuffers) {
       for (const fb of Object.values(this.formatBuffers)) {
         gl.deleteBuffer(fb.vBuf);

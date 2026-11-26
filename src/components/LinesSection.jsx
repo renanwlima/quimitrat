@@ -30,7 +30,10 @@ export default function LinesSection({ selectedLine, onSelectLine, onUseInQuote 
                     role="tab"
                     aria-selected={isSelected}
                     className={`qm-pill-choice ${isSelected ? 'is-active' : ''}`}
-                    onClick={() => onSelectLine(item.id)}
+                    onClick={() => {
+                      if (item.id === activeItem.id) return;
+                      onSelectLine(item.id);
+                    }}
                   >
                     {item.name}
                   </button>

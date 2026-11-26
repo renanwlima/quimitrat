@@ -9,6 +9,14 @@ import VolumeSection from './components/VolumeSection';
 import QuoteSection from './components/QuoteSection';
 import Footer from './components/Footer';
 
+const MemoNavbar = React.memo(Navbar);
+const MemoScrollStory = React.memo(ScrollStory);
+const MemoHistorySection = React.memo(HistorySection);
+const MemoPurposeSection = React.memo(PurposeSection);
+const MemoApplicationsSection = React.memo(ApplicationsSection);
+const MemoVolumeSection = React.memo(VolumeSection);
+const MemoFooter = React.memo(Footer);
+
 export default function App() {
   const [selectedLine, setSelectedLine] = useState('granulado');
   const [sackCount, setSackCount] = useState(4);
@@ -131,36 +139,40 @@ export default function App() {
     };
   }, [updateNavThemeFromViewport]);
 
+  const handleSelectLine = useCallback((id) => {
+    setSelectedLine((prev) => (prev === id ? prev : id));
+  }, []);
+
   return (
     <>
-      <Navbar visible={uiRevealed} theme={navTheme} />
+      <MemoNavbar visible={uiRevealed} theme={navTheme} />
       <main>
-        <ScrollStory
+        <MemoScrollStory
           introRef={introRef}
           uiRevealed={uiRevealed}
           onCurtainDarkChange={handleCurtainDarkChange}
         >
-          <HistorySection />
-        </ScrollStory>
-        <PurposeSection />
+          <MemoHistorySection />
+        </MemoScrollStory>
+        <MemoPurposeSection />
         <LinesSection
           selectedLine={selectedLine}
-          onSelectLine={setSelectedLine}
-          onUseInQuote={setSelectedLine}
+          onSelectLine={handleSelectLine}
+          onUseInQuote={handleSelectLine}
         />
-        <ApplicationsSection />
-        <VolumeSection
+        <MemoApplicationsSection />
+        <MemoVolumeSection
           sackCount={sackCount}
           onChangeSackCount={setSackCount}
           onSendToQuote={setSackCount}
         />
         <QuoteSection
           selectedLine={selectedLine}
-          onSelectLine={setSelectedLine}
+          onSelectLine={handleSelectLine}
           sackCount={sackCount}
         />
       </main>
-      <Footer />
+      <MemoFooter />
     </>
   );
 }

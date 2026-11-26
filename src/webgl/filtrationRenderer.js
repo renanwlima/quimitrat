@@ -7,6 +7,8 @@
  * - Zoom-adaptive micropores remain crisp when inspecting a single grain up close
  */
 
+import { loadCarbonPbrTextures } from './pbrTextures';
+
 const WATER_VERT = `
 attribute vec2 aPos;
 varying vec2 vUv;
@@ -176,111 +178,105 @@ varying float vDepth;
 varying float vSettle;
 uniform float uAspect;
 uniform float uCamZoom;
+uniform sampler2D uTexColor;
+uniform sampler2D uTexNormal;
+uniform sampler2D uTexRough;
+uniform sampler2D uTexAO;
 
-float hash21(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-}
-
-float vnoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash21(i + vec2(0.0, 0.0)), hash21(i + vec2(1.0, 0.0)), u.x),
-    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
-float fbm(vec2 p) {
-  float v = 0.0;
-  float a = 0.52;
-  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-  for (int i = 0; i < 4; i++) {
-    v += a * vnoise(p);
-    p = rot * p * 2.15 + vec2(4.1, 7.3);
-    a *= 0.5;
-  }
-  return v;
-}
-
-float crushedStoneHeight(vec2 p, float grainSeed, float zoomDetail, out float cavitiesOut, out float gritOut) {
-  vec2 warp = vec2(vnoise(p * 1.45 + 3.1), vnoise(p * 1.45 + vec2(19.3, 7.7))) * 0.36;
-  float mineral = fbm(p * 2.1 + warp);
-  float fineGrit = vnoise(p * 10.5) * 0.56 + vnoise(p * 22.0) * 0.44;
-  float microGrit = zoomDetail > 0.01 ? vnoise(p * 34.0) * zoomDetail : 0.0;
-
-  // Crisp fracture striations & hairline fissures (no round sponge holes)
-  float striaA = pow(1.0 - abs(vnoise(p * vec2(1.3, 6.2) + warp * 0.5) * 2.0 - 1.0), 4.2);
-  float fissure = smoothstep(0.84, 0.96, 1.0 - abs(vnoise(p * 1.85 + warp * 1.6) * 2.0 - 1.0));
-
-  // Sparse irregular cavities of widely varying sizes
-  float largeChip = smoothstep(0.76, 0.91, fbm(p * 1.15 + vec2(11.3, 4.7) + grainSeed * 5.0));
-  float smallChip = smoothstep(0.80, 0.93, fbm(p * 3.4 + vec2(3.7, 17.9)));
-  cavitiesOut = clamp(largeChip * 0.85 + smallChip * 0.55 + fissure * 0.65, 0.0, 1.0);
-  gritOut = clamp(fineGrit + microGrit * 0.25, 0.0, 1.0);
-
-  return mineral * 0.48 + gritOut * 0.24 - striaA * 0.16 - fissure * (0.42 + 0.14 * zoomDetail) - largeChip * 0.60 - smallChip * 0.34;
+vec4 triplanarSample(sampler2D tex, vec3 p, vec3 w) {
+  vec4 cx = texture2D(tex, p.yz);
+  vec4 cy = texture2D(tex, p.xz);
+  vec4 cz = texture2D(tex, p.xy);
+  return cx * w.x + cy * w.y + cz * w.z;
 }
 
 void main() {
   float zoomDetail = smoothstep(1.15, 2.6, uCamZoom);
+  float r = clamp(vEdge, 0.0, 1.0);
 
-  // Strict OBJECT-LOCAL mineral coordinates with per-grain unique rotation & offset
+  // Cleaved charcoal facets: 3 broken fracture planes per grain + crisp ridge line
   float grainAng = vSeed * 6.28318 * 3.7;
   float cg = cos(grainAng);
   float sg = sin(grainAng);
   vec2 rotLocal = vec2(vLocal.x * cg - vLocal.y * sg, vLocal.x * sg + vLocal.y * cg);
-  vec2 objP = rotLocal * (1.95 + fract(vSeed * 7.3) * 0.80) + vec2(fract(vSeed * 19.3) * 43.0, fract(vSeed * 37.1) * 61.0);
 
-  float r = clamp(vEdge, 0.0, 1.0);
-  vec2 baseDir = length(vLocal) > 0.001 ? normalize(vLocal) : vec2(0.0, 0.0);
-  float dirWarp = (vnoise(objP * 1.6) - 0.5) * 0.45;
-  vec2 warpedDir = vec2(
-    baseDir.x * cos(dirWarp) - baseDir.y * sin(dirWarp),
-    baseDir.x * sin(dirWarp) + baseDir.y * cos(dirWarp)
+  float off1 = (fract(vSeed * 11.3) - 0.5) * 0.45;
+  float off2 = (fract(vSeed * 23.7) - 0.5) * 0.45;
+  float s1 = smoothstep(-0.14, 0.14, rotLocal.x - off1);
+  float s2 = smoothstep(-0.16, 0.16, rotLocal.y - off2);
+
+  vec3 nA = normalize(vec3(-0.62, -0.22, 0.75));
+  vec3 nB = normalize(vec3(0.54, -0.34, 0.77));
+  vec3 nC = normalize(vec3(0.18, 0.64, 0.74));
+  vec3 facetLocal = normalize(mix(mix(nA, nB, s1), nC, s2));
+  facetLocal = normalize(facetLocal + vec3(rotLocal.x * 0.28, rotLocal.y * 0.28, 0.0));
+  float ridgeMask = clamp(
+    (1.0 - abs(s1 - 0.5) * 2.0) * 0.65 + (1.0 - abs(s2 - 0.5) * 2.0) * 0.55,
+    0.0,
+    1.0
   );
-  vec3 domeN = normalize(vec3(warpedDir.x * r * 0.66, warpedDir.y * r * 0.66, sqrt(max(0.10, 1.0 - r * r * 0.50))));
 
-  float eps = 0.022 / max(1.0, uCamZoom * 0.5);
-  float cavC, cavX, cavY, gritC, unusedG;
-  float hC = crushedStoneHeight(objP, vSeed, zoomDetail, cavC, gritC);
-  float hX = crushedStoneHeight(objP + vec2(eps, 0.0), vSeed, zoomDetail, cavX, unusedG);
-  float hY = crushedStoneHeight(objP + vec2(0.0, eps), vSeed, zoomDetail, cavY, unusedG);
+  // Strict OBJECT-LOCAL dual-scale 3D triplanar mapping with fine granular carbon relief
+  float grainScale = 1.15 + fract(vSeed * 7.3) * 0.75;
+  vec3 objP = vec3(rotLocal, facetLocal.z * 0.35) * grainScale
+    + vec3(fract(vSeed * 19.3) * 7.1, fract(vSeed * 37.1) * 11.3, fract(vSeed * 53.7) * 5.9);
+  vec3 objFineP = objP * 2.7 + vec3(2.3, 4.1, 1.7);
 
-  float roughC = fbm(objP * 3.8);
-  float reliefGain = mix(4.2, 5.6, zoomDetail);
+  vec3 blendW = pow(abs(facetLocal), vec3(4.0));
+  blendW /= max(dot(blendW, vec3(1.0)), 0.0001);
 
-  vec3 N = normalize(domeN + vec3((hC - hX) * reliefGain, (hC - hY) * reliefGain, 0.0));
-  N = normalize(N + vec3((gritC - 0.5) * (0.46 + 0.18 * zoomDetail), (roughC - 0.5) * (0.38 + 0.16 * zoomDetail), 0.0));
+  vec3 texCol = mix(
+    triplanarSample(uTexColor, objP, blendW).rgb,
+    triplanarSample(uTexColor, objFineP, blendW).rgb,
+    0.42
+  );
+  vec3 mapNBase = triplanarSample(uTexNormal, objP, blendW).xyz * 2.0 - 1.0;
+  vec3 mapNFine = triplanarSample(uTexNormal, objFineP, blendW).xyz * 2.0 - 1.0;
+  vec3 mapN = normalize(mapNBase * 0.65 + mapNFine * 0.55);
+  float rough = mix(
+    triplanarSample(uTexRough, objP, blendW).r,
+    triplanarSample(uTexRough, objFineP, blendW).r,
+    0.40
+  );
+  float ao = triplanarSample(uTexAO, objP, blendW).r;
 
-  vec3 keyDir = normalize(vec3(-0.48, -0.58, 0.66));
+  // Rotate facet & tangent normal back into grain screen orientation
+  vec2 fXY = vec2(facetLocal.x * cg + facetLocal.y * sg, -facetLocal.x * sg + facetLocal.y * cg);
+  vec2 mXY = vec2(mapN.x * cg + mapN.y * sg, -mapN.x * sg + mapN.y * cg);
+  float normGain = mix(0.88, 1.15, zoomDetail);
+  vec3 N = normalize(vec3(fXY, facetLocal.z) + vec3(mXY * normGain, mapN.z * 0.16));
+
+  vec3 keyDir = normalize(vec3(-0.52, -0.56, 0.64));
   vec3 fillDir = normalize(vec3(0.55, 0.32, 0.77));
   float diffKey = max(dot(N, keyDir), 0.0);
   float diffFill = max(dot(N, fillDir), 0.0);
 
-  // Uniform deep matte graphite (#14181B core) + subtle micro-glint & edge rim highlight
-  float toneVar = 0.84 + fract(vSeed * 17.3) * 0.32;
-  vec3 baseDark = vec3(0.052, 0.062, 0.072);
-  vec3 midChar  = vec3(0.114, 0.128, 0.142) * toneVar;
-  vec3 highChar = vec3(0.212, 0.230, 0.248) * toneVar;
+  // High-contrast activated charcoal shading (velvety black crevices + crisp lit ridges)
+  float luma = dot(texCol, vec3(0.299, 0.587, 0.114));
+  float rockShade = mix(0.26, 1.18, smoothstep(0.18, 0.72, luma));
+  float toneVar = 0.78 + fract(vSeed * 17.3) * 0.44;
 
-  vec3 col = baseDark + midChar * (0.26 + diffKey * 0.84) + highChar * pow(diffKey, 1.65) * 0.40;
-  col += vec3(0.036, 0.042, 0.048) * diffFill * 0.35;
+  vec3 baseDark = vec3(0.018, 0.020, 0.023);
+  vec3 midChar  = vec3(0.095, 0.102, 0.110) * toneVar * rockShade;
+  vec3 highChar = vec3(0.275, 0.290, 0.305) * toneVar * rockShade;
 
+  vec3 col = baseDark + midChar * (0.16 + diffKey * 0.92) + highChar * pow(diffKey, 1.75) * 0.48;
+  col += vec3(0.026, 0.032, 0.038) * diffFill * 0.28;
+  col += vec3(0.115, 0.125, 0.135) * ridgeMask * pow(diffKey, 1.1) * (0.45 + 0.55 * rockShade);
+
+  // ~22% of chunks show crisp glassy/vitreous conchoidal carbon glint
   vec3 halfDir = normalize(keyDir + vec3(0.0, 0.0, 1.0));
-  float microGlint = pow(max(dot(N, halfDir), 0.0), 26.0) * (0.12 + 0.10 * gritC);
-  col += vec3(0.14, 0.155, 0.17) * microGlint;
+  float vitreous = smoothstep(0.72, 0.92, fract(vSeed * 41.7));
+  float specGate = clamp(1.08 - rough * 0.70, 0.18, 1.0);
+  float microGlint = pow(max(dot(N, halfDir), 0.0), 42.0) * (0.14 + 0.56 * vitreous) * specGate;
+  col += vec3(0.32, 0.34, 0.36) * microGlint;
 
   float edgeRim = smoothstep(0.68, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r)) * diffKey;
-  col += vec3(0.085, 0.095, 0.105) * edgeRim;
+  col += vec3(0.095, 0.105, 0.115) * edgeRim;
 
-  col *= mix(0.76, 1.15, roughC * 0.58 + gritC * 0.42);
-  col *= (1.0 - cavC * (0.64 + 0.10 * zoomDetail));
-
-  // Gentle depth darkening + clean rim AO
-  float edgeAO = smoothstep(0.72, 1.0, r);
-  col *= (1.0 - edgeAO * 0.42);
+  col *= mix(0.28, 1.08, ao);
+  float edgeAO = smoothstep(0.70, 1.0, r);
+  col *= (1.0 - edgeAO * 0.54);
 
   // Far background fringe grains (depth < 0.15): subtle soft edge without washing upper/side grains gray
   float farMask = 1.0 - smoothstep(0.08, 0.22, vDepth);
@@ -467,7 +463,12 @@ export class FiltrationRenderer {
       uCamCenter: gl.getUniformLocation(this.grainProg, 'uCamCenter'),
       uCamZoom: gl.getUniformLocation(this.grainProg, 'uCamZoom'),
       uBedSettle: gl.getUniformLocation(this.grainProg, 'uBedSettle'),
+      uTexColor: gl.getUniformLocation(this.grainProg, 'uTexColor'),
+      uTexNormal: gl.getUniformLocation(this.grainProg, 'uTexNormal'),
+      uTexRough: gl.getUniformLocation(this.grainProg, 'uTexRough'),
+      uTexAO: gl.getUniformLocation(this.grainProg, 'uTexAO'),
     };
+    this.pbrTex = loadCarbonPbrTextures(gl);
 
     this.layerBuffers = [];
 
@@ -588,6 +589,7 @@ export class FiltrationRenderer {
     gl.disableVertexAttribArray(this.waterLocs.aPos);
 
     // Pass 2: 4 Layers of Contact Shadows + Compact Charcoal Grains
+    if (this.pbrTex) this.pbrTex.bind(1);
     const FSIZE = 4;
     for (let li = 0; li < this.layerBuffers.length; li++) {
       const lb = this.layerBuffers[li];
@@ -625,6 +627,10 @@ export class FiltrationRenderer {
         gl.uniform2f(this.grainLocs.uCamCenter, camX, camY);
         gl.uniform1f(this.grainLocs.uCamZoom, camZ);
         gl.uniform1f(this.grainLocs.uBedSettle, bedSettle);
+        gl.uniform1i(this.grainLocs.uTexColor, 1);
+        gl.uniform1i(this.grainLocs.uTexNormal, 2);
+        gl.uniform1i(this.grainLocs.uTexRough, 3);
+        gl.uniform1i(this.grainLocs.uTexAO, 4);
         gl.drawArrays(gl.TRIANGLES, 0, lb.grainCount);
 
         gl.disableVertexAttribArray(this.grainLocs.aPos);
@@ -784,6 +790,7 @@ export class FiltrationRenderer {
       if (this.waterQuadBuf) gl.deleteBuffer(this.waterQuadBuf);
       if (this.impBuf) gl.deleteBuffer(this.impBuf);
       if (this.flowTex) gl.deleteTexture(this.flowTex);
+      if (this.pbrTex) this.pbrTex.destroy();
       for (const lb of this.layerBuffers) {
         gl.deleteBuffer(lb.grainBuf);
         gl.deleteBuffer(lb.shadowBuf);
