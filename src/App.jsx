@@ -105,7 +105,6 @@ export default function App() {
         } else {
           detected = sec.dataset.navTheme || 'light';
         }
-        break;
       }
     }
 
@@ -140,8 +139,9 @@ export default function App() {
           introRef={introRef}
           uiRevealed={uiRevealed}
           onCurtainDarkChange={handleCurtainDarkChange}
-        />
-        <HistorySection />
+        >
+          <HistorySection />
+        </ScrollStory>
         <PurposeSection />
         <LinesSection
           selectedLine={selectedLine}

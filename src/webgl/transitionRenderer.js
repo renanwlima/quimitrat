@@ -46,11 +46,9 @@ varying float vEdge;
 varying float vLocalP;
 varying float vDepth;
 uniform float uProgress;
-uniform float uFrameMode;
 void main() {
-  if (uFrameMode >= 0.5) discard;
   float alpha = smoothstep(1.0, 0.36, vEdge) * 0.64 * smoothstep(0.05, 0.38, vLocalP) * (0.5 + 0.5 * vDepth);
-  float settleFade = 1.0 - smoothstep(0.86, 0.99, uProgress) * 0.45;
+  float settleFade = 1.0 - smoothstep(0.84, 0.99, uProgress) * 0.42;
   gl_FragColor = vec4(0.032, 0.038, 0.044, alpha * settleFade);
 }
 `;
@@ -107,7 +105,6 @@ varying float vDepth;
 varying float vLocalP;
 varying float vSpin;
 uniform float uProgress;
-uniform float uFrameMode;
 
 float hash21(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -172,7 +169,7 @@ float surfaceHeight(vec2 p, float poreVal) {
 }
 
 void main() {
-  if (uFrameMode < 0.5 && vLocalP <= 0.004) discard;
+  if (vLocalP <= 0.004) discard;
 
   // Strict OBJECT-LOCAL coordinates: moves, rotates, and scales locked to this grain
   vec2 objP = vLocal * (2.1 + fract(vSeed * 7.3) * 0.7) + vec2(vSeed * 13.7, vSeed * 29.3);
@@ -235,22 +232,15 @@ void main() {
   float farSoft = 1.0 - smoothstep(0.28, 0.58, vDepth);
   float edgeAlpha = mix(1.0, smoothstep(1.0, 0.70, r), farSoft);
 
-  // Edge-frame mask: keeps grains visible on top and sides while reading center blends smoothly into #14181B
-  float sideDist = min(vUv.x, 1.0 - vUv.x);
-  float edgeFrameMask = max(1.0 - smoothstep(0.0, 0.24, sideDist), 1.0 - smoothstep(0.0, 0.28, vUv.y));
-  vec3 targetGraphite = vec3(0.078, 0.094, 0.106); // #14181B
+  // Uniform scene darkening linked to scroll progress while preserving edge highlights & pore texture
+  float darken = smoothstep(0.62, 0.98, uProgress);
+  col = mix(col, col * 0.42 + vec3(0.032, 0.038, 0.044), darken);
+  col += vec3(0.055, 0.065, 0.075) * edgeRim * darken;
 
-  if (uFrameMode >= 0.5) {
-    col = mix(col * 0.62, targetGraphite, 0.72);
-    float topSoft = smoothstep(0.0, 0.06, vUv.y);
-    float frameAlpha = edgeAlpha * edgeFrameMask * topSoft * (0.55 + 0.45 * vDepth);
-    if (frameAlpha <= 0.005) discard;
-    gl_FragColor = vec4(col, frameAlpha);
-    return;
-  }
-
-  float centerDarken = (1.0 - edgeFrameMask * 0.55) * smoothstep(0.70, 0.98, uProgress);
-  col = mix(col, targetGraphite, centerDarken);
+  // Smooth bottom seam blend strictly where PurposeSection (#14181B) joins beneath
+  vec3 targetGraphite = vec3(0.078, 0.094, 0.106);
+  float bottomMeet = smoothstep(0.86, 1.0, vUv.y) * smoothstep(0.86, 1.0, uProgress);
+  col = mix(col, targetGraphite, bottomMeet);
 
   float alpha = edgeAlpha * smoothstep(0.0, 0.28, vLocalP);
   gl_FragColor = vec4(col, alpha);
@@ -487,7 +477,6 @@ export class TransitionRenderer {
       aFall: gl.getAttribLocation(this.shadowProg, 'aFall'),
       uAspect: gl.getUniformLocation(this.shadowProg, 'uAspect'),
       uProgress: gl.getUniformLocation(this.shadowProg, 'uProgress'),
-      uFrameMode: gl.getUniformLocation(this.shadowProg, 'uFrameMode'),
     };
 
     this.grainProg = createProg(gl, TRANS_GRAIN_VERT, TRANS_GRAIN_FRAG);
@@ -502,7 +491,6 @@ export class TransitionRenderer {
       aFall: gl.getAttribLocation(this.grainProg, 'aFall'),
       uAspect: gl.getUniformLocation(this.grainProg, 'uAspect'),
       uProgress: gl.getUniformLocation(this.grainProg, 'uProgress'),
-      uFrameMode: gl.getUniformLocation(this.grainProg, 'uFrameMode'),
     };
   }
 
@@ -535,9 +523,8 @@ export class TransitionRenderer {
     });
   }
 
-  render(progress, frameMode = false) {
-    const p = frameMode ? 1.0 : Math.max(0, Math.min(1, progress));
-    const fm = frameMode ? 1.0 : 0.0;
+  render(progress) {
+    const p = Math.max(0, Math.min(1, progress));
 
     if (this.mode === 'webgl' && this.gl) {
       const gl = this.gl;
@@ -550,15 +537,18 @@ export class TransitionRenderer {
         this.lastH = h;
       }
 
-      gl.clearColor(0, 0, 0, 0);
+      // Gradual uniform crevice backing behind interlocked grains so no bright gaps show late in transition
+      const tBack = Math.max(0, Math.min(1, (p - 0.68) / 0.28));
+      const backAlpha = tBack * tBack * (3 - 2 * tBack);
+      gl.clearColor(0.078 * backAlpha, 0.094 * backAlpha, 0.106 * backAlpha, backAlpha);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      if (!frameMode && p <= 0.002) return;
+      if (p <= 0.002) return;
 
       const FSIZE = 4;
       for (let i = 0; i < this.layerBuffers.length; i++) {
         const lb = this.layerBuffers[i];
 
-        if (!frameMode && lb.shadowCount > 0) {
+        if (lb.shadowCount > 0) {
           gl.useProgram(this.shadowProg);
           gl.bindBuffer(gl.ARRAY_BUFFER, lb.shadowBuf);
           gl.enableVertexAttribArray(this.shadowLocs.aCenter);
@@ -577,7 +567,6 @@ export class TransitionRenderer {
           gl.vertexAttribPointer(this.shadowLocs.aFall, 1, gl.FLOAT, false, 9 * FSIZE, 8 * FSIZE);
           gl.uniform1f(this.shadowLocs.uAspect, this.aspect);
           gl.uniform1f(this.shadowLocs.uProgress, p);
-          gl.uniform1f(this.shadowLocs.uFrameMode, fm);
           gl.drawArrays(gl.TRIANGLES, 0, lb.shadowCount);
           gl.disableVertexAttribArray(this.shadowLocs.aCenter);
           gl.disableVertexAttribArray(this.shadowLocs.aOffset);
@@ -609,7 +598,6 @@ export class TransitionRenderer {
           gl.vertexAttribPointer(this.grainLocs.aFall, 1, gl.FLOAT, false, 11 * FSIZE, 10 * FSIZE);
           gl.uniform1f(this.grainLocs.uAspect, this.aspect);
           gl.uniform1f(this.grainLocs.uProgress, p);
-          gl.uniform1f(this.grainLocs.uFrameMode, fm);
           gl.drawArrays(gl.TRIANGLES, 0, lb.grainCount);
           gl.disableVertexAttribArray(this.grainLocs.aCenter);
           gl.disableVertexAttribArray(this.grainLocs.aOffset);
@@ -630,13 +618,11 @@ export class TransitionRenderer {
     const h = this.canvas.height;
     if (!ctx || w === 0 || h === 0) return;
     ctx.clearRect(0, 0, w, h);
-    if (!frameMode && p <= 0.002) return;
+    if (p <= 0.002) return;
 
     for (const layer of this.layers) {
       for (const g of layer.grains) {
-        const gp = frameMode
-          ? 1
-          : Math.max(0, Math.min(1, (p - g.delay) / Math.max(0.25, 1 - g.delay * 0.85)));
+        const gp = Math.max(0, Math.min(1, (p - g.delay) / Math.max(0.25, 1 - g.delay * 0.85)));
         if (gp <= 0.01) continue;
         const ease = 1 - Math.pow(1 - gp, 2.7);
         const dy = -g.fall * (1 - ease);
@@ -648,7 +634,7 @@ export class TransitionRenderer {
           else ctx.lineTo(px, py);
         });
         ctx.closePath();
-        ctx.fillStyle = frameMode ? 'rgba(22, 26, 30, 0.35)' : '#1A1F23';
+        ctx.fillStyle = '#1A1F23';
         ctx.fill();
       }
     }

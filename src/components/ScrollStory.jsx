@@ -16,8 +16,9 @@ function smoothstep(t) {
   return c * c * (3 - 2 * c);
 }
 
-export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDarkChange }) {
+export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDarkChange, children }) {
   const trackRef = useRef(null);
+  const spacerRef = useRef(null);
   const cameraRef = useRef({ x: 0.5, y: 0.5, zoom: 1.0 });
   const heroGrainRef = useRef({ x: 0.34, y: 0.5 });
   const curtainProgressRef = useRef(0);
@@ -79,9 +80,10 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
 
     const updateFromScroll = () => {
       const el = trackRef.current;
-      if (!el) return;
+      const spacer = spacerRef.current;
+      if (!el || !spacer) return;
       const rect = el.getBoundingClientRect();
-      const scrollable = Math.max(1, el.offsetHeight - window.innerHeight);
+      const scrollable = Math.max(1, spacer.offsetHeight);
       const rawP = clamp01(-rect.top / scrollable);
 
       // 0..0.80 preserves the 5-stage scroll story; 0.80..1.0 (~96svh <= 1 viewport) drops grains into #sobre
@@ -132,11 +134,11 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
 
   return (
     <div ref={trackRef} className="qm-story-track" id="topo" data-nav-theme="light">
-      {/* Anchor markers along natural scroll height */}
-      <span id="historia-entrada" style={{ position: 'absolute', top: '17%' }} aria-hidden="true" />
-      <span id="historia-leito" style={{ position: 'absolute', top: '34%' }} aria-hidden="true" />
-      <span id="historia-poros" style={{ position: 'absolute', top: '50%' }} aria-hidden="true" />
-      <span id="historia-saida" style={{ position: 'absolute', top: '67%' }} aria-hidden="true" />
+      {/* Anchor markers along natural scroll distance (scaled to 480svh spacer) */}
+      <span id="historia-entrada" style={{ position: 'absolute', top: '96svh' }} aria-hidden="true" />
+      <span id="historia-leito" style={{ position: 'absolute', top: '192svh' }} aria-hidden="true" />
+      <span id="historia-poros" style={{ position: 'absolute', top: '288svh' }} aria-hidden="true" />
+      <span id="historia-saida" style={{ position: 'absolute', top: '384svh' }} aria-hidden="true" />
 
       <div className="qm-sticky-stage">
         <FiltrationCanvas
@@ -247,12 +249,15 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
           </div>
         </div>
 
-        {/* Scroll-linked falling charcoal grains transitioning cleanly into #sobre (#14181B) */}
+        {/* Scroll-linked falling charcoal grains staying pinned behind #sobre */}
         <CarbonTransitionCanvas
           progressRef={curtainProgressRef}
           reducedMotion={reducedMotion}
         />
       </div>
+
+      {/* Scroll distance spacer driving stages 0..5 + 1-viewport grain transition */}
+      <div ref={spacerRef} className="qm-story-spacer" aria-hidden="true" />
 
       {/* Clean static sequence shown only when prefers-reduced-motion is active */}
       {reducedMotion && (
@@ -270,6 +275,9 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
           </div>
         </section>
       )}
+
+      {/* HistorySection rises smoothly with transparent background over pinned dark WebGL grains */}
+      {children}
     </div>
   );
 }
