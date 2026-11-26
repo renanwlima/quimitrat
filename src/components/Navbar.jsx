@@ -1,82 +1,64 @@
-import React, { useState, useEffect } from 'react';
-import { ArrowRight, Menu, X } from 'lucide-react';
-import BrandLogo from './BrandLogo';
+import React, { useState } from 'react';
 
-const NAV_LINKS = [
-  { href: '#empresa', label: 'A Empresa' },
-  { href: '#produtos', label: 'Linhas de Carvão' },
-  { href: '#seletor', label: 'Seletor Técnico' },
+const LINKS = [
+  { href: '#sobre', label: 'Sobre' },
+  { href: '#volume', label: 'Volume' },
+  { href: '#linhas', label: 'Linhas' },
   { href: '#aplicacoes', label: 'Aplicações' },
-  { href: '#contato', label: 'Contato' },
 ];
 
 export default function Navbar() {
-  const [scrolled, setScrolled] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 24);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <>
-      <header className={`qm-nav ${scrolled ? 'scrolled' : ''}`}>
-        <div className="container qm-nav-inner">
-          <a href="#topo" aria-label="Quimitrat — Início">
-            <BrandLogo />
+    <header className="qm-topbar">
+      <a href="#topo" className="qm-brand">
+        Quimitrat
+      </a>
+
+      <nav className="qm-nav-desktop" aria-label="Navegação principal">
+        {LINKS.map((item) => (
+          <a key={item.href} href={item.href} className="qm-nav-link">
+            {item.label}
           </a>
+        ))}
+        <a href="#orcamento" className="qm-btn-action">
+          Pedir orçamento
+        </a>
+      </nav>
 
-          <nav className="qm-nav-links" aria-label="Navegação principal">
-            {NAV_LINKS.map((link) => (
-              <a key={link.href} href={link.href}>
-                {link.label}
-              </a>
-            ))}
-          </nav>
+      {/* Mobile keeps direct access to navigation drawer and quote CTA */}
+      <div className="qm-nav-mobile-controls">
+        <a href="#orcamento" className="qm-btn-action">
+          Orçamento
+        </a>
+        <button
+          type="button"
+          className="qm-btn-menu-mobile"
+          aria-expanded={menuOpen}
+          aria-controls="qm-mobile-menu"
+          onClick={() => setMenuOpen((prev) => !prev)}
+        >
+          {menuOpen ? 'Fechar' : 'Menu'}
+        </button>
+      </div>
 
-          <div className="qm-nav-actions">
-            <a href="#contato" className="btn-primary" style={{ padding: '10px 18px', fontSize: '0.86rem' }}>
-              <span>Solicitar Orçamento</span>
-              <ArrowRight size={16} />
-            </a>
-
-            <button
-              type="button"
-              className="qm-mobile-toggle"
-              onClick={() => setMobileOpen((prev) => !prev)}
-              aria-label={mobileOpen ? 'Fechar menu' : 'Abrir menu'}
-            >
-              {mobileOpen ? <X size={20} /> : <Menu size={20} />}
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {mobileOpen && (
-        <div className="qm-mobile-drawer">
-          {NAV_LINKS.map((link) => (
+      {menuOpen && (
+        <nav id="qm-mobile-menu" className="qm-mobile-drawer" aria-label="Menu móvel">
+          {LINKS.map((item) => (
             <a
-              key={link.href}
-              href={link.href}
-              onClick={() => setMobileOpen(false)}
+              key={item.href}
+              href={item.href}
+              onClick={() => setMenuOpen(false)}
             >
-              {link.label}
+              {item.label}
             </a>
           ))}
-          <a
-            href="#contato"
-            className="btn-primary"
-            style={{ marginTop: '8px' }}
-            onClick={() => setMobileOpen(false)}
-          >
-            <span>Solicitar Orçamento</span>
-            <ArrowRight size={16} />
+          <a href="#orcamento" onClick={() => setMenuOpen(false)}>
+            Pedir orçamento
           </a>
-        </div>
+        </nav>
       )}
-    </>
+    </header>
   );
 }
