@@ -439,15 +439,6 @@ button {
   line-height: 1.48;
 }
 
-.qm-hero-cta-wrap {
-  pointer-events: auto;
-}
-
-.qm-hero-cta-wrap .qm-pill-cta {
-  padding: 13px 26px;
-  font-size: 0.96rem;
-}
-
 /* Unboxed clean inlet/outlet edge labels with subtle tight local halo only */
 .qm-flow-labels {
   position: absolute;
