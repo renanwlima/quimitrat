@@ -23,6 +23,8 @@ Lista de informações que ainda não foram confirmadas pela empresa e estão ma
 - [ ] Revisão final dos textos de **Nossa história**, **Objetivo**, **Visão** e **Valores**.
 - [ ] Definição da **política de prazos** de resposta para orçamentos.
 
-## 5. Fotos provisórias da seção "Linhas" — bloqueio de publicação
-- [ ] **Substituir obrigatoriamente as imagens provisórias de `public/provisorio/` (`granulado.jpg`, `po.webp` e `pellet.jpg`)** por fotografias próprias ou devidamente licenciadas antes da publicação.
-- [ ] **Não realizar deploy/publicação em produção** enquanto o site estiver utilizando essas imagens provisórias sem licença comercial.
+## 5. Imagens provisórias — bloqueio de publicação
+- [ ] **Substituir obrigatoriamente todas as imagens provisórias de `public/provisorio/`**:
+  - `atlas-graos-v3.png` (atlas dos grãos de carvão do topo e da transição)
+  - `granulado-1600.jpg`, `po.webp` e `pellet.jpg` (fotos da seção **Linhas**)
+- [ ] Essas imagens são derivadas de referências sem licença comercial e destinam-se **apenas ao esboço local: NÃO publicar nem fazer deploy com elas**.

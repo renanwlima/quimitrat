@@ -3,9 +3,9 @@ import { CONTENT } from '../content';
 
 const PROVISIONAL_PHOTOS = {
   granulado: {
-    src: '/provisorio/granulado.jpg',
-    width: 2602,
-    height: 1600,
+    src: '/provisorio/granulado-1600.jpg',
+    width: 1600,
+    height: 984,
     alt: 'Carvão ativado granulado',
   },
   po: {

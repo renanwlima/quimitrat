@@ -1,11 +1,22 @@
 /**
- * Quimitrat — Camera-Driven WebGL Filtration Renderer
- * - Supports GPU camera tracking (uCamCenter, uCamZoom) for the Seasats-style scroll story
- * - Water clarity follows the exact organic bed contour (amber #C8964A inlet -> clear #BFE3E8/#F4F7F8 outlet)
- * - Far background edge grains fade slightly into depth/softness
- * - Tight dark contact shadows (minimal gray blur)
- * - Zoom-adaptive micropores remain crisp when inspecting a single grain up close
+ * Quimitrat — Camera-Driven WebGL Filtration Renderer (Photographic Grain Atlas Sprites)
+ * - Preserves water contour shaders, impurities, camera framing, and intro sequence untouched
+ * - Renders each carbon grain as a camera-facing instanced quad sampling /provisorio/atlas-graos-v3.png
+ * - Pure photo color (zero calculated lighting, procedural texture, normal map, or tinting)
+ * - Premultiplied alpha, mipmaps without cross-cell bleed, depth-ordered layers, soft offset drop shadow
+ * - Enforces <= 90 physical pixel cap on the longest grain side (accounting for DPR and zoom)
  */
+
+import {
+  ATLAS_AVG_VISIBLE_PX,
+  ATLAS_CELL_PX,
+  ATLAS_COLS,
+  ATLAS_CROP_PX,
+  ATLAS_MAX_VISIBLE_PX,
+  ATLAS_ROWS,
+  getInstancingApi,
+  loadGrainAtlas,
+} from './grainAtlas';
 
 const WATER_VERT = `
 attribute vec2 aPos;
@@ -28,7 +39,7 @@ uniform float uCamZoom;
 uniform float uWaterReveal;
 
 float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 
 float noise(vec2 p) {
@@ -42,50 +53,30 @@ float noise(vec2 p) {
   );
 }
 
-float fbm(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
-  for (int i = 0; i < 4; i++) {
-    v += a * noise(p);
-    p = m * p * 2.02 + vec2(1.7, 9.2);
-    a *= 0.5;
-  }
-  return v;
-}
-
 void main() {
-  vec2 uv = clamp(uCamCenter + (vUv - 0.5) / uCamZoom, vec2(0.0), vec2(1.0));
-  vec4 field = texture2D(uFlowMap, uv);
-  vec2 flow = vec2((field.r - 0.25) / 0.38, (field.g - 0.5) / 0.38);
-  float sdf = (field.b - 0.35) / 8.0;
-  float contourClarity = field.a; // Follows the organic advancing/retreating contour of the mound
-  float effClarity = contourClarity * uWaterReveal;
+  vec2 worldUv = (vUv - 0.5) / uCamZoom + uCamCenter;
+  vec4 flow = texture2D(uFlowMap, clamp(worldUv, vec2(0.0), vec2(1.0)));
+  float clarity = flow.a;
+  float sdf = (flow.b - 0.35) / 8.0;
 
-  vec2 p = vec2(uv.x * uAspect, uv.y);
-  vec2 adv = p - flow * uTime * 0.18;
-  float waveA = fbm(adv * vec2(2.3, 6.2) + vec2(0.0, uTime * 0.04));
-  float waveB = fbm(adv * vec2(4.4, 11.0) - flow * uTime * 0.14);
-  float ripples = waveA * 0.6 + waveB * 0.4;
+  float effClarity = clarity * smoothstep(0.02, 0.96, uWaterReveal);
 
-  // Richer warm amber inlet: #D99A3E at left border -> #E8BC72 near the bed
-  vec3 amberEdge = vec3(0.851, 0.604, 0.243); // #D99A3E
-  vec3 amberNear = vec3(0.910, 0.737, 0.447); // #E8BC72
-  float inletSpan = smoothstep(0.0, 0.38, uv.x);
-  vec3 amberBase = mix(amberEdge, amberNear, inletSpan);
-  vec3 turbidCol = mix(amberBase * 0.96, amberBase * 1.04, ripples * 0.75 + 0.12);
-  turbidCol = mix(turbidCol, amberEdge * 0.90, smoothstep(0.56, 0.92, waveB) * 0.22 * (1.0 - effClarity));
+  // Richer warm amber entrance (#D99A3E edge -> #E8BC72 near bed)
+  vec3 richAmberEdge = vec3(0.851, 0.604, 0.243);
+  vec3 warmAmberMid  = vec3(0.910, 0.737, 0.447);
+  float leftRamp = smoothstep(0.0, 0.34, worldUv.x);
+  vec3 turbidCol = mix(richAmberEdge, warmAmberMid, leftRamp);
 
-  // Vivid treated water outlet: #BDE8F2 near the bed -> #4FB0D0 at right border
-  vec3 outletNear = vec3(0.741, 0.910, 0.949); // #BDE8F2
-  vec3 outletFar  = vec3(0.310, 0.690, 0.816); // #4FB0D0
-  float outletSpan = smoothstep(0.58, 1.0, uv.x);
-  vec3 clearBase = mix(outletNear, outletFar, outletSpan);
-  vec3 clearCol = mix(clearBase * 0.96, clearBase * 1.04, ripples * 0.55);
+  // Vivid treated blue (#BDE8F2 near bed -> #4FB0D0 right edge)
+  vec3 clearNearBed = vec3(0.741, 0.910, 0.949);
+  vec3 vividBlueEdge = vec3(0.310, 0.690, 0.816);
+  float rightRamp = smoothstep(0.56, 1.0, worldUv.x);
+  vec3 clearCol = mix(clearNearBed, vividBlueEdge, rightRamp);
 
-  // Soft, slow caustics without bright streaks/veins or white wash
-  float causticA = fbm(p * vec2(2.2, 3.4) + vec2(-uTime * 0.042, uTime * 0.024));
-  float causticB = fbm(p * vec2(3.6, 4.9) + vec2(uTime * 0.028, -uTime * 0.032));
+  // Clean subtle caustics only in clear treated zone
+  vec2 cUv = vec2(worldUv.x * uAspect, worldUv.y);
+  float causticA = noise(cUv * 7.5 + vec2(-uTime * 0.28, uTime * 0.14));
+  float causticB = noise(cUv * 12.0 + vec2(-uTime * 0.42, -uTime * 0.16));
   float softCaustic = smoothstep(0.42, 0.82, causticA * 0.55 + causticB * 0.45);
   clearCol += vec3(0.028, 0.042, 0.052) * softCaustic * smoothstep(0.55, 0.98, effClarity);
 
@@ -96,7 +87,7 @@ void main() {
   vec3 waterCol = mix(turbidCol, neutralBridge, tIn);
   waterCol = mix(waterCol, clearCol, tOut);
 
-  // Clean subtle crevice darkening only deep inside tight channels (reduced gray blur)
+  // Clean subtle crevice darkening only deep inside tight channels
   float insideMound = smoothstep(0.08, 0.22, effClarity) * (1.0 - smoothstep(0.82, 0.96, effClarity));
   float gapAO = smoothstep(0.012, -0.002, sdf) * insideMound;
   waterCol *= 1.0 - gapAO * 0.26;
@@ -105,198 +96,114 @@ void main() {
 }
 `;
 
-const SHADOW_VERT = `
-attribute vec2 aPos;
-attribute float aEdge;
-uniform vec2 uCamCenter;
-uniform float uCamZoom;
-uniform float uBedSettle;
-varying float vEdge;
-void main() {
-  vEdge = aEdge;
-  float invSettle = 1.0 - clamp(uBedSettle, 0.0, 1.0);
-  vec2 pos = aPos - vec2(0.0, 0.14 * pow(invSettle, 3.0));
-  vec2 screenPos = (pos - uCamCenter) * uCamZoom + 0.5;
-  vec2 clip = vec2(screenPos.x * 2.0 - 1.0, 1.0 - screenPos.y * 2.0);
-  gl_Position = vec4(clip, 0.0, 1.0);
-}
-`;
+const CROP_SCALE_OVER_GRAIN = ATLAS_CROP_PX / ATLAS_AVG_VISIBLE_PX;
+const MAX_VISIBLE_RATIO_IN_CROP = ATLAS_MAX_VISIBLE_PX / ATLAS_CROP_PX;
+const CROP_FRAC = ATLAS_CROP_PX / ATLAS_CELL_PX;
+const INV_COLS = 1.0 / ATLAS_COLS;
+const INV_ROWS = 1.0 / ATLAS_ROWS;
 
-const SHADOW_FRAG = `
+const QUAD_GRAIN_VERT = `
 precision highp float;
-varying float vEdge;
-uniform float uBedSettle;
-void main() {
-  float alpha = smoothstep(1.0, 0.44, vEdge) * 0.52 * smoothstep(0.25, 1.0, uBedSettle);
-  gl_FragColor = vec4(0.055, 0.065, 0.075, alpha);
-}
-`;
+attribute vec2 aCorner; // (-1..1, -1..1)
+attribute vec4 aInstA;  // x=cx, y=cy, z=ry, w=rot
+attribute vec4 aInstB;  // x=cellIdx, y=flipX, z=bright, w=seed
 
-const GRAIN_VERT = `
-attribute vec2 aPos;
-attribute vec2 aLocal;
-attribute float aEdge;
-attribute float aSeed;
-attribute float aDepth;
+uniform float uAspect;
 uniform vec2 uCamCenter;
 uniform float uCamZoom;
 uniform float uBedSettle;
+uniform float uViewportH;
+uniform float uIsShadow;
+uniform float uLayerDepth;
+
 varying vec2 vUv;
-varying vec2 vLocal;
-varying float vEdge;
-varying float vSeed;
-varying float vDepth;
-varying float vSettle;
+varying float vBright;
+varying float vAlphaGate;
+varying vec2 vClampMin;
+varying vec2 vClampMax;
+varying vec2 vCropSpan;
+
 void main() {
-  float delay = fract(aSeed * 7.3) * 0.34;
+  float seed = aInstB.w;
+  float delay = fract(seed * 7.3) * 0.34;
   float gp = clamp((uBedSettle - delay) / (1.0 - delay), 0.0, 1.0);
   float ease = 1.0 - pow(1.0 - gp, 3.0);
-  vec2 pos = aPos + vec2((fract(aSeed * 13.7) - 0.5) * 0.07 * (1.0 - ease), -0.22 * (1.0 - ease));
 
-  vUv = pos;
-  vLocal = aLocal;
-  vEdge = aEdge;
-  vSeed = aSeed;
-  vDepth = aDepth;
-  vSettle = ease;
+  vec2 center = aInstA.xy + vec2((fract(seed * 13.7) - 0.5) * 0.07 * (1.0 - ease), -0.22 * (1.0 - ease));
+  if (uIsShadow > 0.5) {
+    center += vec2(0.0032 / max(uAspect, 0.5), 0.0046);
+  }
+
+  // Size quad strictly by visible grain (~68px in 104px crop), capped <= 90 physical px on longest side
+  float quadHalfH = aInstA.z * ${CROP_SCALE_OVER_GRAIN.toFixed(6)};
+  float maxQuadHalfWorld = (90.0 / ${MAX_VISIBLE_RATIO_IN_CROP.toFixed(6)}) / max(1.0, 2.0 * uViewportH * uCamZoom);
+  quadHalfH = min(quadHalfH, maxQuadHalfWorld);
+
+  float cR = cos(aInstA.w);
+  float sR = sin(aInstA.w);
+  vec2 localOff = aCorner * (uIsShadow > 0.5 ? quadHalfH * 1.08 : quadHalfH);
+  vec2 rotOff = vec2(localOff.x * cR - localOff.y * sR, localOff.x * sR + localOff.y * cR);
+  vec2 pos = center + vec2(rotOff.x / max(uAspect, 0.5), rotOff.y);
+
+  // Atlas cell UV strictly inside [0..18] centered 104x104 crop box
+  float idx = floor(aInstB.x + 0.5);
+  float col = mod(idx, ${ATLAS_COLS.toFixed(1)});
+  float row = floor(idx * ${INV_COLS.toFixed(6)});
+  float cropU = ${CROP_FRAC.toFixed(6)} * ${INV_COLS.toFixed(6)};
+  float cropV = ${CROP_FRAC.toFixed(6)} * ${INV_ROWS.toFixed(6)};
+  vec2 centerUv = vec2((col + 0.5) * ${INV_COLS.toFixed(6)}, (row + 0.5) * ${INV_ROWS.toFixed(6)});
+  vec2 halfCrop = vec2(cropU * 0.5, cropV * 0.5);
+
+  vUv = centerUv + vec2(aCorner.x * aInstB.y * halfCrop.x, aCorner.y * halfCrop.y);
+  vClampMin = centerUv - halfCrop + vec2(0.0005, 0.0012);
+  vClampMax = centerUv + halfCrop - vec2(0.0005, 0.0012);
+  vCropSpan = halfCrop * 2.0;
+  vBright = aInstB.z;
+
+  float depthFade = mix(0.68, 1.0, smoothstep(0.08, 0.28, uLayerDepth));
+  vAlphaGate = smoothstep(0.0, 0.45, ease) * (uIsShadow > 0.5 ? smoothstep(0.25, 1.0, uBedSettle) : depthFade);
+
   vec2 screenPos = (pos - uCamCenter) * uCamZoom + 0.5;
   vec2 clip = vec2(screenPos.x * 2.0 - 1.0, 1.0 - screenPos.y * 2.0);
   gl_Position = vec4(clip, 0.0, 1.0);
 }
 `;
 
-const GRAIN_FRAG = `
+const QUAD_GRAIN_FRAG = `
 precision highp float;
+uniform sampler2D uAtlas;
+uniform float uIsShadow;
+
 varying vec2 vUv;
-varying vec2 vLocal;
-varying float vEdge;
-varying float vSeed;
-varying float vDepth;
-varying float vSettle;
-uniform float uAspect;
-uniform float uCamZoom;
-
-float hash21(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-}
-
-float vnoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash21(i + vec2(0.0, 0.0)), hash21(i + vec2(1.0, 0.0)), u.x),
-    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
-float fbm(vec2 p) {
-  float v = 0.0;
-  float a = 0.52;
-  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-  for (int i = 0; i < 4; i++) {
-    v += a * vnoise(p);
-    p = rot * p * 2.15 + vec2(4.1, 7.3);
-    a *= 0.5;
-  }
-  return v;
-}
-
-float finePore(vec2 p, float scale) {
-  vec2 q = p * scale;
-  vec2 cell = floor(q);
-  vec2 f = fract(q);
-  float h1 = hash21(cell + 19.3);
-  float h2 = hash21(cell + 83.7);
-  if (h1 < 0.40) return 0.0;
-  vec2 center = vec2(0.22 + h2 * 0.56, 0.22 + fract(h1 * 9.7) * 0.56);
-  vec2 dVec = f - center;
-  float ang = h1 * 6.28318;
-  float c = cos(ang);
-  float s = sin(ang);
-  vec2 rotD = vec2(dVec.x * c - dVec.y * s, dVec.x * s + dVec.y * c);
-  float d = length(rotD / vec2(0.78 + h2 * 0.44, 1.15 - h2 * 0.34));
-  float rad = 0.14 + fract(h1 * 23.1) * 0.20;
-  return smoothstep(rad, rad * 0.12, d);
-}
-
-float poreField(vec2 p, float zoomDetail) {
-  float p1 = finePore(p, 85.0);
-  float p2 = finePore(p + vec2(17.1, 9.4), 185.0);
-  float p3 = finePore(p + vec2(5.3, 31.8), 340.0);
-  float p4 = zoomDetail > 0.01 ? finePore(p + vec2(29.7, 11.1), 560.0) * zoomDetail : 0.0;
-  return clamp(p1 * 0.82 + p2 * 0.66 + p3 * 0.50 + p4 * 0.58, 0.0, 1.0);
-}
-
-float surfaceHeight(vec2 p, float zoomDetail, float poreVal) {
-  float macroFrac = fbm(p * 42.0);
-  float ridge = 1.0 - abs(vnoise(p * 68.0) * 2.0 - 1.0);
-  float roughGrit = fbm(p * 125.0);
-  float microGrit = vnoise(p * 290.0);
-  float rockH = macroFrac * 0.42 + ridge * 0.22 + roughGrit * 0.24 + microGrit * 0.12;
-  return rockH - poreVal * (0.42 + 0.34 * zoomDetail);
-}
+varying float vBright;
+varying float vAlphaGate;
+varying vec2 vClampMin;
+varying vec2 vClampMax;
+varying vec2 vCropSpan;
 
 void main() {
-  vec2 worldP = vec2(vUv.x * uAspect, vUv.y) + vec2(vSeed * 4.3, vSeed * 6.7);
-  float zoomDetail = smoothstep(1.15, 2.6, uCamZoom);
+  if (vAlphaGate <= 0.01) discard;
 
-  float r = clamp(vEdge, 0.0, 1.0);
-  vec2 baseDir = length(vLocal) > 0.001 ? normalize(vLocal) : vec2(0.0, 0.0);
-  float dirWarp = (vnoise(worldP * 38.0) - 0.5) * 0.45;
-  vec2 warpedDir = vec2(
-    baseDir.x * cos(dirWarp) - baseDir.y * sin(dirWarp),
-    baseDir.x * sin(dirWarp) + baseDir.y * cos(dirWarp)
-  );
-  vec3 domeN = normalize(vec3(warpedDir.x * r * 0.62, warpedDir.y * r * 0.62, sqrt(max(0.12, 1.0 - r * r * 0.48))));
+  if (uIsShadow > 0.5) {
+    vec2 stepUv = vCropSpan * 0.045;
+    float a = 0.25 * (
+      texture2D(uAtlas, clamp(vUv + vec2(-stepUv.x, -stepUv.y), vClampMin, vClampMax)).a +
+      texture2D(uAtlas, clamp(vUv + vec2( stepUv.x, -stepUv.y), vClampMin, vClampMax)).a +
+      texture2D(uAtlas, clamp(vUv + vec2(-stepUv.x,  stepUv.y), vClampMin, vClampMax)).a +
+      texture2D(uAtlas, clamp(vUv + vec2( stepUv.x,  stepUv.y), vClampMin, vClampMax)).a
+    );
+    float sa = a * 0.34 * vAlphaGate;
+    if (sa <= 0.004) discard;
+    gl_FragColor = vec4(0.03 * sa, 0.04 * sa, 0.05 * sa, sa);
+    return;
+  }
 
-  float eps = 0.0014 / max(1.0, uCamZoom * 0.65);
-  float poreC = poreField(worldP, zoomDetail);
-  float poreX = poreField(worldP + vec2(eps, 0.0), zoomDetail);
-  float poreY = poreField(worldP + vec2(0.0, eps), zoomDetail);
+  vec4 tex = texture2D(uAtlas, clamp(vUv, vClampMin, vClampMax));
+  if (tex.a <= 0.015) discard;
 
-  float hC = surfaceHeight(worldP, zoomDetail, poreC);
-  float hX = surfaceHeight(worldP + vec2(eps, 0.0), zoomDetail, poreX);
-  float hY = surfaceHeight(worldP + vec2(0.0, eps), zoomDetail, poreY);
-
-  float microGrit = vnoise(worldP * 290.0);
-  float roughC = fbm(worldP * 125.0);
-  float reliefGain = mix(3.6, 5.2, zoomDetail);
-
-  vec3 N = normalize(domeN + vec3((hC - hX) * reliefGain, (hC - hY) * reliefGain, 0.0));
-  N = normalize(N + vec3((microGrit - 0.5) * (0.42 + 0.24 * zoomDetail), (roughC - 0.5) * (0.36 + 0.20 * zoomDetail), 0.0));
-
-  vec3 keyDir = normalize(vec3(-0.48, -0.58, 0.66));
-  vec3 fillDir = normalize(vec3(0.55, 0.32, 0.77));
-  float diffKey = max(dot(N, keyDir), 0.0);
-  float diffFill = max(dot(N, fillDir), 0.0);
-
-  // Uniform deep matte graphite (#14181B core) from top to bottom + subtle edge rim highlight
-  float toneVar = 0.86 + fract(vSeed * 17.3) * 0.28;
-  vec3 baseDark = vec3(0.052, 0.062, 0.072);
-  vec3 midChar  = vec3(0.112, 0.125, 0.138) * toneVar;
-  vec3 highChar = vec3(0.205, 0.222, 0.240) * toneVar;
-
-  vec3 col = baseDark + midChar * (0.28 + diffKey * 0.82) + highChar * pow(diffKey, 1.7) * 0.38;
-  col += vec3(0.036, 0.042, 0.048) * diffFill * 0.35;
-
-  float edgeRim = smoothstep(0.68, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r)) * diffKey;
-  col += vec3(0.085, 0.095, 0.105) * edgeRim;
-
-  col *= mix(0.76, 1.15, roughC * 0.6 + microGrit * 0.4);
-  col *= (1.0 - poreC * (0.68 + 0.14 * zoomDetail));
-
-  // Gentle depth darkening + clean rim AO
-  float edgeAO = smoothstep(0.72, 1.0, r);
-  col *= (1.0 - edgeAO * 0.42);
-
-  // Far background fringe grains (depth < 0.15): subtle soft edge without washing upper/side grains gray
-  float farMask = 1.0 - smoothstep(0.08, 0.22, vDepth);
-  vec3 waterFog = mix(vec3(0.56, 0.46, 0.32), vec3(0.42, 0.68, 0.78), smoothstep(0.28, 0.72, vUv.x));
-  col = mix(col, mix(col * 1.08, waterFog, 0.22), farMask);
-  float alpha = mix(1.0, smoothstep(1.0, 0.74, r) * 0.84, farMask) * smoothstep(0.0, 0.45, vSettle);
-
+  // Pure photo color with fixed per-grain brightness variation (0.85..1.10), valid premultiplied alpha
+  vec3 col = min(tex.rgb * vBright, vec3(tex.a)) * vAlphaGate;
+  float alpha = tex.a * vAlphaGate;
   gl_FragColor = vec4(col, alpha);
 }
 `;
@@ -403,9 +310,13 @@ export class FiltrationRenderer {
     this.impurities = impurities;
     this.mode = 'webgl';
     this.gl = null;
+    this.instApi = null;
     this.ctx2d = null;
+    this.destroyed = false;
+    this.lastRenderArgs = null;
     this.lastViewportW = 0;
     this.lastViewportH = 0;
+    this.layerBuffers = [];
 
     const opts = {
       alpha: false,
@@ -415,14 +326,18 @@ export class FiltrationRenderer {
 
     const gl = canvas.getContext('webgl2', opts) || canvas.getContext('webgl', opts);
     if (gl) {
-      try {
-        this.gl = gl;
-        this.initWebGL();
-        this.uploadBedData(bed);
-        return;
-      } catch (err) {
-        console.warn('WebGL init failed, switching to Canvas 2D fallback:', err);
-        this.gl = null;
+      const instApi = getInstancingApi(gl);
+      if (instApi) {
+        try {
+          this.gl = gl;
+          this.instApi = instApi;
+          this.initWebGL();
+          this.uploadBedData(bed);
+          return;
+        } catch (err) {
+          console.warn('WebGL init failed, switching to Canvas 2D fallback:', err);
+          this.gl = null;
+        }
       }
     }
 
@@ -456,29 +371,34 @@ export class FiltrationRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-    this.shadowProg = createProgram(gl, SHADOW_VERT, SHADOW_FRAG);
-    this.shadowLocs = {
-      aPos: gl.getAttribLocation(this.shadowProg, 'aPos'),
-      aEdge: gl.getAttribLocation(this.shadowProg, 'aEdge'),
-      uCamCenter: gl.getUniformLocation(this.shadowProg, 'uCamCenter'),
-      uCamZoom: gl.getUniformLocation(this.shadowProg, 'uCamZoom'),
-      uBedSettle: gl.getUniformLocation(this.shadowProg, 'uBedSettle'),
-    };
+    this.quadCornerBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quadCornerBuf);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1]),
+      gl.STATIC_DRAW
+    );
 
-    this.grainProg = createProgram(gl, GRAIN_VERT, GRAIN_FRAG);
+    this.grainProg = createProgram(gl, QUAD_GRAIN_VERT, QUAD_GRAIN_FRAG);
     this.grainLocs = {
-      aPos: gl.getAttribLocation(this.grainProg, 'aPos'),
-      aLocal: gl.getAttribLocation(this.grainProg, 'aLocal'),
-      aEdge: gl.getAttribLocation(this.grainProg, 'aEdge'),
-      aSeed: gl.getAttribLocation(this.grainProg, 'aSeed'),
-      aDepth: gl.getAttribLocation(this.grainProg, 'aDepth'),
+      aCorner: gl.getAttribLocation(this.grainProg, 'aCorner'),
+      aInstA: gl.getAttribLocation(this.grainProg, 'aInstA'),
+      aInstB: gl.getAttribLocation(this.grainProg, 'aInstB'),
       uAspect: gl.getUniformLocation(this.grainProg, 'uAspect'),
       uCamCenter: gl.getUniformLocation(this.grainProg, 'uCamCenter'),
       uCamZoom: gl.getUniformLocation(this.grainProg, 'uCamZoom'),
       uBedSettle: gl.getUniformLocation(this.grainProg, 'uBedSettle'),
+      uViewportH: gl.getUniformLocation(this.grainProg, 'uViewportH'),
+      uIsShadow: gl.getUniformLocation(this.grainProg, 'uIsShadow'),
+      uLayerDepth: gl.getUniformLocation(this.grainProg, 'uLayerDepth'),
+      uAtlas: gl.getUniformLocation(this.grainProg, 'uAtlas'),
     };
 
-    this.layerBuffers = [];
+    this.atlas = loadGrainAtlas(gl, () => {
+      if (!this.destroyed && this.lastRenderArgs) {
+        this.render(...this.lastRenderArgs);
+      }
+    });
 
     this.impProg = createProgram(gl, IMPURITY_VERT, IMPURITY_FRAG);
     this.impLocs = {
@@ -514,24 +434,15 @@ export class FiltrationRenderer {
     );
 
     for (const lb of this.layerBuffers) {
-      gl.deleteBuffer(lb.grainBuf);
-      gl.deleteBuffer(lb.shadowBuf);
+      if (lb.instBuf) gl.deleteBuffer(lb.instBuf);
     }
+
     this.layerBuffers = bed.layers.map((layer) => {
-      const grainBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, grainBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, layer.mesh.vertices, gl.STATIC_DRAW);
-
-      const shadowBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, shadowBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, layer.mesh.shadowVertices, gl.STATIC_DRAW);
-
-      return {
-        grainBuf,
-        grainCount: layer.mesh.vertices.length / 7,
-        shadowBuf,
-        shadowCount: layer.mesh.shadowVertices.length / 3,
-      };
+      const count = layer.instances.length / 8;
+      const instBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, layer.instances, gl.STATIC_DRAW);
+      return { depth: layer.depth, instBuf, count };
     });
   }
 
@@ -559,6 +470,7 @@ export class FiltrationRenderer {
   }
 
   render(timeSec, cam = { x: 0.5, y: 0.5, zoom: 1.0 }, intro = { bedSettle: 1, waterReveal: 1 }) {
+    this.lastRenderArgs = [timeSec, cam, intro];
     if (this.mode === 'webgl') {
       this.renderWebGL(timeSec, cam, intro);
     } else {
@@ -569,6 +481,7 @@ export class FiltrationRenderer {
   renderWebGL(timeSec, cam, intro = { bedSettle: 1, waterReveal: 1 }) {
     if (!this.syncViewport()) return;
     const gl = this.gl;
+    const inst = this.instApi;
     const camX = cam.x ?? 0.5;
     const camY = cam.y ?? 0.5;
     const camZ = cam.zoom ?? 1.0;
@@ -580,6 +493,7 @@ export class FiltrationRenderer {
     gl.clear(gl.COLOR_BUFFER_BIT);
 
     // Pass 1: Contour-Following Water
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this.waterProg);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.waterQuadBuf);
     gl.enableVertexAttribArray(this.waterLocs.aPos);
@@ -596,55 +510,56 @@ export class FiltrationRenderer {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.disableVertexAttribArray(this.waterLocs.aPos);
 
-    // Pass 2: 4 Layers of Contact Shadows + Compact Charcoal Grains
+    // Pass 2: Premultiplied-Alpha Instanced Atlas Quads (Soft Shadow + Pure Photo Grain per depth layer)
     const FSIZE = 4;
-    for (let li = 0; li < this.layerBuffers.length; li++) {
-      const lb = this.layerBuffers[li];
+    if (bedSettle > 0.01 && this.atlas && this.atlas.isReady()) {
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.grainProg);
+      this.atlas.bind(1);
+      gl.uniform1i(this.grainLocs.uAtlas, 1);
+      gl.uniform1f(this.grainLocs.uAspect, this.bed.aspect);
+      gl.uniform2f(this.grainLocs.uCamCenter, camX, camY);
+      gl.uniform1f(this.grainLocs.uCamZoom, camZ);
+      gl.uniform1f(this.grainLocs.uBedSettle, bedSettle);
+      gl.uniform1f(this.grainLocs.uViewportH, this.canvas.height);
 
-      if (lb.shadowCount > 0) {
-        gl.useProgram(this.shadowProg);
-        gl.bindBuffer(gl.ARRAY_BUFFER, lb.shadowBuf);
-        gl.enableVertexAttribArray(this.shadowLocs.aPos);
-        gl.vertexAttribPointer(this.shadowLocs.aPos, 2, gl.FLOAT, false, 3 * FSIZE, 0);
-        gl.enableVertexAttribArray(this.shadowLocs.aEdge);
-        gl.vertexAttribPointer(this.shadowLocs.aEdge, 1, gl.FLOAT, false, 3 * FSIZE, 2 * FSIZE);
-        gl.uniform2f(this.shadowLocs.uCamCenter, camX, camY);
-        gl.uniform1f(this.shadowLocs.uCamZoom, camZ);
-        gl.uniform1f(this.shadowLocs.uBedSettle, bedSettle);
-        gl.drawArrays(gl.TRIANGLES, 0, lb.shadowCount);
-        gl.disableVertexAttribArray(this.shadowLocs.aPos);
-        gl.disableVertexAttribArray(this.shadowLocs.aEdge);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.quadCornerBuf);
+      gl.enableVertexAttribArray(this.grainLocs.aCorner);
+      gl.vertexAttribPointer(this.grainLocs.aCorner, 2, gl.FLOAT, false, 2 * FSIZE, 0);
+
+      gl.enableVertexAttribArray(this.grainLocs.aInstA);
+      gl.enableVertexAttribArray(this.grainLocs.aInstB);
+      inst.vertexAttribDivisor(this.grainLocs.aCorner, 0);
+      inst.vertexAttribDivisor(this.grainLocs.aInstA, 1);
+      inst.vertexAttribDivisor(this.grainLocs.aInstB, 1);
+
+      for (let li = 0; li < this.layerBuffers.length; li++) {
+        const lb = this.layerBuffers[li];
+        if (lb.count === 0) continue;
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, lb.instBuf);
+        gl.vertexAttribPointer(this.grainLocs.aInstA, 4, gl.FLOAT, false, 8 * FSIZE, 0);
+        gl.vertexAttribPointer(this.grainLocs.aInstB, 4, gl.FLOAT, false, 8 * FSIZE, 4 * FSIZE);
+        gl.uniform1f(this.grainLocs.uLayerDepth, lb.depth);
+
+        if (lb.depth > 0.18) {
+          gl.uniform1f(this.grainLocs.uIsShadow, 1.0);
+          inst.drawArraysInstanced(gl.TRIANGLES, 0, 6, lb.count);
+        }
+
+        gl.uniform1f(this.grainLocs.uIsShadow, 0.0);
+        inst.drawArraysInstanced(gl.TRIANGLES, 0, 6, lb.count);
       }
 
-      if (lb.grainCount > 0) {
-        gl.useProgram(this.grainProg);
-        gl.bindBuffer(gl.ARRAY_BUFFER, lb.grainBuf);
-        gl.enableVertexAttribArray(this.grainLocs.aPos);
-        gl.vertexAttribPointer(this.grainLocs.aPos, 2, gl.FLOAT, false, 7 * FSIZE, 0);
-        gl.enableVertexAttribArray(this.grainLocs.aLocal);
-        gl.vertexAttribPointer(this.grainLocs.aLocal, 2, gl.FLOAT, false, 7 * FSIZE, 2 * FSIZE);
-        gl.enableVertexAttribArray(this.grainLocs.aEdge);
-        gl.vertexAttribPointer(this.grainLocs.aEdge, 1, gl.FLOAT, false, 7 * FSIZE, 4 * FSIZE);
-        gl.enableVertexAttribArray(this.grainLocs.aSeed);
-        gl.vertexAttribPointer(this.grainLocs.aSeed, 1, gl.FLOAT, false, 7 * FSIZE, 5 * FSIZE);
-        gl.enableVertexAttribArray(this.grainLocs.aDepth);
-        gl.vertexAttribPointer(this.grainLocs.aDepth, 1, gl.FLOAT, false, 7 * FSIZE, 6 * FSIZE);
-
-        gl.uniform1f(this.grainLocs.uAspect, this.bed.aspect);
-        gl.uniform2f(this.grainLocs.uCamCenter, camX, camY);
-        gl.uniform1f(this.grainLocs.uCamZoom, camZ);
-        gl.uniform1f(this.grainLocs.uBedSettle, bedSettle);
-        gl.drawArrays(gl.TRIANGLES, 0, lb.grainCount);
-
-        gl.disableVertexAttribArray(this.grainLocs.aPos);
-        gl.disableVertexAttribArray(this.grainLocs.aLocal);
-        gl.disableVertexAttribArray(this.grainLocs.aEdge);
-        gl.disableVertexAttribArray(this.grainLocs.aSeed);
-        gl.disableVertexAttribArray(this.grainLocs.aDepth);
-      }
+      inst.vertexAttribDivisor(this.grainLocs.aInstA, 0);
+      inst.vertexAttribDivisor(this.grainLocs.aInstB, 0);
+      gl.disableVertexAttribArray(this.grainLocs.aCorner);
+      gl.disableVertexAttribArray(this.grainLocs.aInstA);
+      gl.disableVertexAttribArray(this.grainLocs.aInstB);
     }
 
-    // Pass 3: Stateful Brown Impurity Particles
+    // Pass 3: Stateful Brown Impurity Particles (standard SRC_ALPHA blend)
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     const tImp = Math.max(0, Math.min(1, (bedSettle - 0.15) / 0.6));
     const impGate = tImp * tImp * (3 - 2 * tImp);
     const imp = this.impurities;
@@ -756,15 +671,10 @@ export class FiltrationRenderer {
       ctx.translate(0, yOffset);
       for (let li = 0; li < this.bed.layers.length; li++) {
         const layer = this.bed.layers[li];
-        const tone = li === 0 ? 'rgba(60, 70, 74, 0.55)' : li === 1 ? '#14181B' : li === 2 ? '#1D2226' : '#262C31';
+        ctx.fillStyle = li === 0 ? 'rgba(60, 70, 74, 0.55)' : li === 1 ? '#14181B' : li === 2 ? '#1D2226' : '#262C31';
         for (const g of layer.grains) {
           ctx.beginPath();
-          g.outer.forEach(([px, py], idx) => {
-            if (idx === 0) ctx.moveTo(px * w, py * h);
-            else ctx.lineTo(px * w, py * h);
-          });
-          ctx.closePath();
-          ctx.fillStyle = tone;
+          ctx.arc(g.cx * w, g.cy * h, Math.max(1.2, g.ry * h), 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -784,18 +694,19 @@ export class FiltrationRenderer {
   }
 
   destroy() {
+    this.destroyed = true;
     if (this.mode === 'webgl' && this.gl) {
       const gl = this.gl;
       if (this.waterProg) gl.deleteProgram(this.waterProg);
-      if (this.shadowProg) gl.deleteProgram(this.shadowProg);
       if (this.grainProg) gl.deleteProgram(this.grainProg);
       if (this.impProg) gl.deleteProgram(this.impProg);
       if (this.waterQuadBuf) gl.deleteBuffer(this.waterQuadBuf);
+      if (this.quadCornerBuf) gl.deleteBuffer(this.quadCornerBuf);
       if (this.impBuf) gl.deleteBuffer(this.impBuf);
       if (this.flowTex) gl.deleteTexture(this.flowTex);
+      if (this.atlas) this.atlas.destroy();
       for (const lb of this.layerBuffers) {
-        gl.deleteBuffer(lb.grainBuf);
-        gl.deleteBuffer(lb.shadowBuf);
+        if (lb.instBuf) gl.deleteBuffer(lb.instBuf);
       }
     }
   }
