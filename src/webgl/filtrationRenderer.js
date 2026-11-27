@@ -38,8 +38,24 @@ uniform float uAspect;
 uniform vec2 uCamCenter;
 uniform float uCamZoom;
 uniform float uWaterReveal;
+uniform float uBedSettle;
 uniform float uCollapse;
 uniform float uReducedMotion;
+
+float bandSettlement(float y, float bedSettle) {
+  if (bedSettle >= 0.999) return 1.0;
+  if (bedSettle <= 0.001) return 0.0;
+  float cy = clamp(y, 0.0, 1.0);
+  float baseDelay = (1.0 - cy) * 0.30;
+  float acc = 0.0;
+  for (int i = 0; i < 4; i++) {
+    float d = baseDelay + (0.03 + float(i) * 0.06);
+    float gp = clamp((bedSettle - d) / max(0.28, 1.0 - d), 0.0, 1.0);
+    float ease = 1.0 - pow(1.0 - gp, 2.4);
+    acc += smoothstep(0.76, 0.99, ease);
+  }
+  return acc * 0.25;
+}
 
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -60,7 +76,10 @@ void main() {
   vec2 worldUv = (vUv - 0.5) / uCamZoom + uCamCenter;
   vec4 flow = texture2D(uFlowMap, clamp(worldUv, vec2(0.0), vec2(1.0)));
   float clarity = flow.a;
-  float effClarity = clarity * smoothstep(0.02, 0.96, uWaterReveal);
+  float settledY = bandSettlement(worldUv.y, uBedSettle);
+  float distRight = max(0.0, worldUv.x - 0.38);
+  float blueFront = smoothstep(distRight * 0.55, distRight * 0.55 + 0.45, settledY);
+  float effClarity = clarity * settledY * blueFront * smoothstep(0.02, 0.96, uWaterReveal);
 
   // Richer warm amber entrance (#D99A3E edge -> #E8BC72 near bed)
   vec3 richAmberEdge = vec3(0.851, 0.604, 0.243);
@@ -413,6 +432,7 @@ export class FiltrationRenderer {
       uCamCenter: gl.getUniformLocation(this.waterProg, 'uCamCenter'),
       uCamZoom: gl.getUniformLocation(this.waterProg, 'uCamZoom'),
       uWaterReveal: gl.getUniformLocation(this.waterProg, 'uWaterReveal'),
+      uBedSettle: gl.getUniformLocation(this.waterProg, 'uBedSettle'),
       uCollapse: gl.getUniformLocation(this.waterProg, 'uCollapse'),
       uReducedMotion: gl.getUniformLocation(this.waterProg, 'uReducedMotion'),
     };
@@ -576,6 +596,7 @@ export class FiltrationRenderer {
     gl.uniform2f(this.waterLocs.uCamCenter, camX, camY);
     gl.uniform1f(this.waterLocs.uCamZoom, camZ);
     gl.uniform1f(this.waterLocs.uWaterReveal, waterReveal);
+    gl.uniform1f(this.waterLocs.uBedSettle, bedSettle);
     gl.uniform1f(this.waterLocs.uCollapse, collapseClamped);
     gl.uniform1f(this.waterLocs.uReducedMotion, rmFlag);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -635,12 +656,11 @@ export class FiltrationRenderer {
       gl.disableVertexAttribArray(this.grainLocs.aInstFall);
     }
 
-    // Pass 3: Stateful Brown Impurity Particles (fade cleanly as collapse starts)
+    // Pass 3: Stateful Brown Impurity Particles (visible from frame 1; fade cleanly as collapse starts)
     const collapseFade = Math.max(0, 1 - collapseClamped * 12);
     if (collapseFade > 0.01) {
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      const tImp = Math.max(0, Math.min(1, (bedSettle - 0.15) / 0.6));
-      const impGate = tImp * tImp * (3 - 2 * tImp) * collapseFade;
+      const impGate = collapseFade;
       const imp = this.impurities;
       const data = this.impVertexData;
       const corners = [
@@ -724,14 +744,25 @@ export class FiltrationRenderer {
     const bedSettle = intro?.bedSettle ?? 1.0;
 
     ctx.save();
-    const grad = ctx.createLinearGradient(0, 0, w, 0);
-    grad.addColorStop(0.0, '#D99A3E');
-    grad.addColorStop(0.30, '#E8BC72');
-    grad.addColorStop(0.50, '#D2DBDF');
-    grad.addColorStop(0.66, '#BDE8F2');
-    grad.addColorStop(1.0, '#4FB0D0');
-    ctx.fillStyle = grad;
+    const amberGrad = ctx.createLinearGradient(0, 0, w, 0);
+    amberGrad.addColorStop(0.0, '#D99A3E');
+    amberGrad.addColorStop(1.0, '#E8BC72');
+    ctx.fillStyle = amberGrad;
     ctx.fillRect(0, 0, w, h);
+
+    const blueAmt = Math.max(0, Math.min(1, (bedSettle - 0.15) / 0.85));
+    if (blueAmt > 0.01) {
+      ctx.globalAlpha = blueAmt;
+      const grad = ctx.createLinearGradient(0, 0, w, 0);
+      grad.addColorStop(0.0, '#D99A3E');
+      grad.addColorStop(0.30, '#E8BC72');
+      grad.addColorStop(0.50, '#D2DBDF');
+      grad.addColorStop(0.66, '#BDE8F2');
+      grad.addColorStop(1.0, '#4FB0D0');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalAlpha = 1;
+    }
 
     if (collapse > 0.01 && reducedMotion) {
       ctx.fillStyle = `rgba(20, 24, 27, ${Math.min(1, collapse * 1.1).toFixed(3)})`;

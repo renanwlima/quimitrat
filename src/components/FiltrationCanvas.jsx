@@ -39,8 +39,13 @@ export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onB
     let bed = buildGrainBed(dims.aspect, dims.isMobile);
     if (onBedReady) onBedReady(bed);
 
-    let impurities = new ImpuritySystem(bed, dims.isMobile ? 150 : 380);
-    impurities.prewarm(360);
+    const startIntro = !reducedMotion && (introRef?.current?.bedSettle ?? 1) < 0.999;
+    let impurities = new ImpuritySystem(bed, dims.isMobile ? 150 : 380, {
+      startUnfiltered: startIntro,
+    });
+    if (!startIntro) {
+      impurities.prewarm(360);
+    }
 
     const renderer = new FiltrationRenderer(canvas, bed, impurities);
     canvas.dataset.rendererMode = renderer.mode;
@@ -90,7 +95,7 @@ export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onB
       currentCam.y += (target.y - currentCam.y) * camSmooth;
       currentCam.zoom += (target.zoom - currentCam.zoom) * camSmooth;
 
-      impurities.step(dt);
+      impurities.step(dt, getIntroState().bedSettle);
       renderer.render(elapsedSim, currentCam, getIntroState(), getCollapse(), false);
 
       rafId = window.requestAnimationFrame(tick);
@@ -136,13 +141,14 @@ export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onB
       if (aspectChanged) {
         bed = buildGrainBed(next.aspect, next.isMobile);
         if (onBedReady) onBedReady(bed);
+        const isSettled = reducedMotion || getIntroState().bedSettle >= 0.999;
         const targetCount = next.isMobile ? 150 : 380;
         if (targetCount !== impurities.count) {
-          impurities = new ImpuritySystem(bed, targetCount);
-          impurities.prewarm(320);
+          impurities = new ImpuritySystem(bed, targetCount, { startUnfiltered: !isSettled });
+          if (isSettled) impurities.prewarm(320);
           renderer.updateImpuritiesRef(impurities);
         } else {
-          impurities.setBed(bed);
+          impurities.setBed(bed, isSettled);
         }
         renderer.uploadBedData(bed);
       }
@@ -171,6 +177,8 @@ export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onB
       reducedMotion = e.matches;
       if (reducedMotion) {
         stopLoop();
+        impurities.prewarm(120);
+        impurities.seedHeroCluster();
         drawSingleFrame();
       } else {
         ensureLoop();
