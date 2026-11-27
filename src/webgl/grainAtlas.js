@@ -1,11 +1,11 @@
 /**
  * Shared Premultiplied-Alpha Charcoal Grain Atlas Loader & WebGL Instancing Helper
- * - Atlas: /provisorio/atlas-graos-v3.png (1536x576, 8 cols x 3 rows, 192x192 cells)
+ * - Atlas: /imagens/atlas-graos-v3.png (1536x576, 8 cols x 3 rows, 192x192 cells)
  * - Occupied cells: 0..18 (19 grains); cells 19..23 are empty and never sampled
  * - Centered 104x104 crop encloses every grain with >= 10px transparent margin to prevent mip bleed
  */
 
-export const ATLAS_URL = '/provisorio/atlas-graos-v3.png';
+export const ATLAS_URL = '/imagens/atlas-graos-v3.png';
 export const ATLAS_COLS = 8;
 export const ATLAS_ROWS = 3;
 export const ATLAS_GRAIN_COUNT = 19;

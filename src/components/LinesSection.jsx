@@ -1,21 +1,21 @@
 import React, { useEffect } from 'react';
 import { CONTENT } from '../content';
 
-const PROVISIONAL_PHOTOS = {
+const LINE_PHOTOS = {
   granulado: {
-    src: '/provisorio/granulado-1600.jpg',
+    src: '/imagens/granulado-1600.jpg',
     width: 1600,
     height: 984,
     alt: 'Carvão ativado granulado',
   },
   po: {
-    src: '/provisorio/po.webp',
+    src: '/imagens/po.webp',
     width: 600,
     height: 359,
     alt: 'Carvão ativado em pó',
   },
   pellet: {
-    src: '/provisorio/pellet.jpg',
+    src: '/imagens/pellet.jpg',
     width: 700,
     height: 420,
     alt: 'Carvão ativado em pellet',
@@ -28,7 +28,7 @@ export default function LinesSection({ selectedLine, onSelectLine, onUseInQuote 
 
   // Preload & decode all three format photos upfront so switching never flickers or stutters
   useEffect(() => {
-    Object.values(PROVISIONAL_PHOTOS).forEach(({ src }) => {
+    Object.values(LINE_PHOTOS).forEach(({ src }) => {
       const img = new Image();
       img.src = src;
       if (typeof img.decode === 'function') {
@@ -110,7 +110,7 @@ export default function LinesSection({ selectedLine, onSelectLine, onUseInQuote 
             <div className="qm-lines-photo-stage">
               <div className="qm-lines-ground-shadow" aria-hidden="true" />
               {lines.items.map((item) => {
-                const photo = PROVISIONAL_PHOTOS[item.id];
+                const photo = LINE_PHOTOS[item.id];
                 const isActive = item.id === activeItem.id;
                 return (
                   <img

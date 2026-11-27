@@ -31,7 +31,6 @@ Lista de informações que ainda não foram confirmadas pela empresa e estão ma
 - [ ] Revisão final dos textos de **Nossa história**, **Objetivo**, **Visão** e **Valores**.
 - [ ] Definição da **política de prazos** de resposta para orçamentos.
 
-## 5. Imagens provisórias — bloqueio de publicação (ATENÇÃO)
-- [ ] **OBRIGATÓRIO ANTES DE PUBLICAR**: as fotos da seção **Linhas** (`granulado-1600.jpg`, `po.webp`, `pellet.jpg`) e o **atlas de grãos do hero/transição** (`atlas-graos-v3.png`) em `public/provisorio/` **NÃO TÊM LICENÇA CONFIRMADA**.
-- [ ] Substituir todas por **fotos próprias ou licenciadas**, ou **obter autorização formal de uso** antes de qualquer deploy ou publicação.
-- [ ] Não remover `public/provisorio/` nem `referencias/` do `.gitignore` (já configurados para impedir publicação acidental).
+## 5. Imagens do site
+- [x] **Confirmado pelo proprietário**: as imagens em uso (`atlas-graos-v3.png`, `granulado-1600.jpg`, `po.webp`, `pellet.jpg`) são oficiais e foram movidas para `public/imagens/` (versionadas para o deploy na Vercel).
+- [ ] `public/provisorio/` e `referencias/` permanecem no `.gitignore` sem ir para o repositório público.
