@@ -16,8 +16,8 @@ export const CONTENT = {
   },
 
   hero: {
-    title: 'Carvão ativado sem pedir carreta.',
-    lead: 'Compra e revenda em volumes menores para operações que grandes fornecedores não atendem.',
+    title: 'Pureza começa no carvão certo.',
+    lead: 'Carvão ativado granulado, em pó e em pellet, para água e muitas outras aplicações.',
     cta: 'Pedir orçamento',
     flowLabels: {
       left: 'Entra com impurezas',

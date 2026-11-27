@@ -3,9 +3,11 @@ import { buildGrainBed } from '../webgl/grainBed';
 import { ImpuritySystem } from '../webgl/impuritySystem';
 import { FiltrationRenderer } from '../webgl/filtrationRenderer';
 
-export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onBedReady }) {
+export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onBedReady, onAtlasReady }) {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
+  const onAtlasReadyRef = useRef(onAtlasReady);
+  onAtlasReadyRef.current = onAtlasReady;
 
   useEffect(() => {
     const container = containerRef.current;
@@ -47,7 +49,9 @@ export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onB
       impurities.prewarm(360);
     }
 
-    const renderer = new FiltrationRenderer(canvas, bed, impurities);
+    const renderer = new FiltrationRenderer(canvas, bed, impurities, () => {
+      if (onAtlasReadyRef.current) onAtlasReadyRef.current();
+    });
     canvas.dataset.rendererMode = renderer.mode;
 
     let isVisible = true;

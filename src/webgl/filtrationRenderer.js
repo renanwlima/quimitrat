@@ -51,7 +51,7 @@ float bandSettlement(float y, float bedSettle) {
   for (int i = 0; i < 4; i++) {
     float d = baseDelay + (0.03 + float(i) * 0.06);
     float gp = clamp((bedSettle - d) / max(0.28, 1.0 - d), 0.0, 1.0);
-    float ease = 1.0 - pow(1.0 - gp, 2.4);
+    float ease = 1.0 - pow(max(0.0001, 1.0 - gp), 2.4);
     acc += smoothstep(0.76, 0.99, ease);
   }
   return acc * 0.25;
@@ -173,7 +173,7 @@ void main() {
       // Drop staggered strictly from above top screen edge directly into final "<" positions
       float delay = (1.0 - clamp(aInstA.y, 0.0, 1.0)) * 0.30 + fract(seed * 7.3) * 0.24;
       float gp = clamp((uBedSettle - delay) / max(0.28, 1.0 - delay), 0.0, 1.0);
-      float ease = 1.0 - pow(1.0 - gp, 2.4);
+      float ease = 1.0 - pow(max(0.0001, 1.0 - gp), 2.4);
       vec2 startPos = vec2(aInstA.x + (fract(seed * 13.7) - 0.5) * 0.08, -0.14 - fract(seed * 9.7) * 0.26);
       center = mix(startPos, aInstA.xy, ease);
     }
@@ -374,10 +374,11 @@ function createProgram(gl, vertSrc, fragSrc) {
 }
 
 export class FiltrationRenderer {
-  constructor(canvas, bed, impurities) {
+  constructor(canvas, bed, impurities, onAtlasReady = null) {
     this.canvas = canvas;
     this.bed = bed;
     this.impurities = impurities;
+    this.onAtlasReady = onAtlasReady;
     this.mode = 'webgl';
     this.gl = null;
     this.instApi = null;
@@ -413,6 +414,9 @@ export class FiltrationRenderer {
 
     this.mode = '2d';
     this.ctx2d = canvas.getContext('2d');
+    if (this.onAtlasReady) {
+      this.onAtlasReady();
+    }
   }
 
   initWebGL() {
@@ -470,7 +474,11 @@ export class FiltrationRenderer {
     };
 
     this.atlas = loadGrainAtlas(gl, () => {
-      if (!this.destroyed && this.lastRenderArgs) {
+      if (this.destroyed) return;
+      if (this.onAtlasReady) {
+        this.onAtlasReady();
+      }
+      if (this.lastRenderArgs) {
         this.render(...this.lastRenderArgs);
       }
     });

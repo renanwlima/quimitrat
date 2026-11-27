@@ -24,7 +24,7 @@ function stageEnvelope(progress, start, end) {
   return Math.min(fadeIn, fadeOut);
 }
 
-export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDarkChange, children }) {
+export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDarkChange, onAtlasReady, children }) {
   const trackRef = useRef(null);
   const spacerRef = useRef(null);
   const cameraRef = useRef({ x: 0.5, y: 0.5, zoom: 1.0 });
@@ -133,7 +133,10 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
 
   const scrollToQuote = () => {
     const target = document.getElementById('orcamento');
-    if (target) {
+    if (!target) return;
+    if (!reducedMotion && window.__lenis) {
+      window.__lenis.scrollTo(target, { duration: 1.0 });
+    } else {
       target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
     }
   };
@@ -184,6 +187,7 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
           introRef={introRef}
           collapseRef={curtainProgressRef}
           onBedReady={handleBedReady}
+          onAtlasReady={onAtlasReady}
         />
 
         <div className="qm-overlay-layer">

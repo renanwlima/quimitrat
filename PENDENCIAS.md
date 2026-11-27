@@ -9,6 +9,13 @@ Lista de informações que ainda não foram confirmadas pela empresa e estão ma
 - [ ] **Razão social / CNPJ** (se desejado no rodapé).
 
 ## 2. Embalagens e volumes comerciais
+- [ ] **Confirmar se a empresa vende somente volumes menores ou também grandes volumes** (definir posicionamento comercial antes da publicação). Trechos do site que hoje afirmam ou sugerem venda apenas em volumes menores:
+  - `index.html` (`meta[name="description"]`): `"Quimitrat — Carvão ativado em volumes menores para sua operação."`
+  - `src/content.js` (`history.headline`): `"A Quimitrat nasceu para atender quem precisa de carvão ativado em volumes que os grandes fornecedores não priorizam."`
+  - `src/content.js` (`history.body`): `"Atuamos na compra e revenda fracionada para operações de menor porte, aproximando quem usa carvão ativado no dia a dia de um atendimento direto e compatível com a sua demanda."`
+  - `src/content.js` (`purpose.objective.text`): `"Levar carvão ativado a empresas menores, na quantidade que cada operação precisa."`
+  - `src/content.js` (`purpose.vision.text`): `"Ser a primeira lembrança de quem compra carvão ativado em menor volume."`
+  - `src/content.js` (`volume` e `quote.fields.volumePlaceholder`): seletor rápido de até `12` sacos (`25 kg` exemplo) e placeholder `"Ex.: 4 sacos (~100 kg — exemplo)"`, sugerindo pedidos menores/fracionados.
 - [ ] **Peso real das embalagens/sacos** comercializados (atualmente `25 kg` está sinalizado apenas como exemplo interativo na seção de Volume).
 - [ ] **Pedido mínimo** e faixas de volume atendidas (fracionamento padrão).
 - [ ] Opções de **retirada ou frete** / regiões atendidas (não informado).

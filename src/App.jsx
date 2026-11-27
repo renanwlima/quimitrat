@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Lenis from 'lenis';
 import Navbar from './components/Navbar';
 import ScrollStory from './components/ScrollStory';
 import HistorySection from './components/HistorySection';
@@ -31,26 +32,87 @@ export default function App() {
     shouldSkipIntro() ? { bedSettle: 1, waterReveal: 1 } : { bedSettle: 0, waterReveal: 1 }
   );
   const [uiRevealed, setUiRevealed] = useState(() => shouldSkipIntro());
+  const [atlasReady, setAtlasReady] = useState(false);
+  const introFinishedRef = useRef(shouldSkipIntro());
+  const handleAtlasReady = useCallback(() => setAtlasReady(true), []);
+
+  // Lenis smooth page scroll matching Wyllex Group, disabled when prefers-reduced-motion is active
+  useEffect(() => {
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let lenis = null;
+    let rafId = null;
+
+    const startLenis = () => {
+      if (lenis || motionQuery.matches) return;
+      lenis = new Lenis({
+        lerp: 0.1,
+        smoothWheel: true,
+        wheelMultiplier: 1.1,
+        touchMultiplier: 1.5,
+        anchors: true,
+      });
+      window.__lenis = lenis;
+      const raf = (time) => {
+        lenis.raf(time);
+        rafId = window.requestAnimationFrame(raf);
+      };
+      rafId = window.requestAnimationFrame(raf);
+    };
+
+    const stopLenis = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (lenis) {
+        lenis.destroy();
+        lenis = null;
+      }
+      if (window.__lenis) {
+        window.__lenis = null;
+      }
+    };
+
+    const onMotionChange = (e) => {
+      if (e.matches) stopLenis();
+      else startLenis();
+    };
+
+    startLenis();
+    motionQuery.addEventListener('change', onMotionChange);
+
+    return () => {
+      motionQuery.removeEventListener('change', onMotionChange);
+      stopLenis();
+    };
+  }, []);
 
   useEffect(() => {
-    if (shouldSkipIntro()) {
+    if (introFinishedRef.current || shouldSkipIntro()) {
+      introFinishedRef.current = true;
       introRef.current = { bedSettle: 1, waterReveal: 1 };
       setUiRevealed(true);
       return undefined;
     }
 
     let rafId = null;
-    let finished = false;
-    const start = performance.now();
+    let fallbackTimer = null;
+    let cancelled = false;
+    let start = null;
 
     const completeIntro = () => {
-      if (finished) return;
-      finished = true;
+      if (cancelled) return;
+      cancelled = true;
+      introFinishedRef.current = true;
       introRef.current = { bedSettle: 1, waterReveal: 1 };
       setUiRevealed(true);
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
         rafId = null;
+      }
+      if (fallbackTimer !== null) {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = null;
       }
       window.removeEventListener('scroll', onScroll);
     };
@@ -63,14 +125,20 @@ export default function App() {
 
     window.addEventListener('scroll', onScroll, { passive: true });
 
-    const clamp01 = (v) => Math.max(0, Math.min(1, v));
-    const smoothstep = (t) => {
-      const c = clamp01(t);
-      return c * c * (3 - 2 * c);
-    };
+    if (!atlasReady) {
+      fallbackTimer = window.setTimeout(() => {
+        setAtlasReady(true);
+      }, 1200);
+      return () => {
+        cancelled = true;
+        if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
+        window.removeEventListener('scroll', onScroll);
+      };
+    }
 
     const stepIntro = (now) => {
-      if (finished) return;
+      if (cancelled) return;
+      if (start === null) start = now;
       const elapsedSec = (now - start) / 1000;
 
       // Water already amber+blue from frame 1; grains drop from top border over ~1.5s; UI enters mid-fall
@@ -93,11 +161,12 @@ export default function App() {
     rafId = window.requestAnimationFrame(stepIntro);
 
     return () => {
-      finished = true;
+      cancelled = true;
       if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
       window.removeEventListener('scroll', onScroll);
     };
-  }, []);
+  }, [atlasReady]);
 
   const updateNavThemeFromViewport = useCallback(() => {
     const probeY = 48;
@@ -150,6 +219,7 @@ export default function App() {
           introRef={introRef}
           uiRevealed={uiRevealed}
           onCurtainDarkChange={handleCurtainDarkChange}
+          onAtlasReady={handleAtlasReady}
         >
           <MemoHistorySection />
         </MemoScrollStory>
