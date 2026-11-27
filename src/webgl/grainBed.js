@@ -1,12 +1,18 @@
 /**
- * Quimitrat — Compact 3-Layer Diagonal Organic Activated Carbon Bed (Atlas Sprite Instances)
- * - Diagonal sweeping profiles ('12' default and '8' selectable via ?leito=8 in dev) defined in BED_SHAPE_CONFIG
- * - Smooth spline interpolation across y = [0, 0.25, 0.5, 0.75, 1.0], asymmetric organic protrusions per side
- * - Equal area-normalized grain density across variants (3 depth layers, zero gaps in core, < 5% stray grains)
- * - Exports bandSettlement(y, bedSettle) matching vertex intro drop timing so water & impurities sync to actual settling
+ * Quimitrat — Compact 3-Layer Activated Carbon Bed (Atlas Sprite Instances)
+ * - Desktop & landscape (>= 1024px / non-portrait): exact diagonal sweeping profiles ('12' default, '8' via ?leito=8)
+ * - Portrait mobile/tablet (orientation: portrait & max-width: 1100px): horizontal full-bleed slightly tilted bed
+ *   at ~70% viewport height (~20% thick), extending past edges with 18..36 CSS px grains and reduced mobile counts
+ * - Exports bandSettlement(coord, bedSettle, isPortrait) matching vertex intro drop timing
  */
 
 import { ATLAS_GRAIN_COUNT } from './grainAtlas';
+
+export const PORTRAIT_MEDIA_QUERY = '(orientation: portrait) and (max-width: 1100px)';
+
+export function isPortraitViewport() {
+  return typeof window !== 'undefined' && window.matchMedia(PORTRAIT_MEDIA_QUERY).matches;
+}
 
 export const BED_SHAPE_CONFIG = {
   yStops: [0.0, 0.25, 0.5, 0.75, 1.0],
@@ -78,9 +84,25 @@ function sampleSmoothCurve(y, stops, values) {
 }
 
 // Exact height-band settlement fraction matching QUAD_GRAIN_VERT intro drop
-export function bandSettlement(y, bedSettle) {
+export function bandSettlement(y, bedSettle, isPortrait = false) {
   if (bedSettle >= 0.999) return 1.0;
   if (bedSettle <= 0.001) return 0.0;
+
+  if (isPortrait) {
+    const cy = clamp(y, 0.0, 1.0);
+    const baseDelay = (1.0 - cy) * 0.14;
+    const seeds = [0.04, 0.13, 0.22, 0.31];
+    let acc = 0;
+    for (let i = 0; i < 4; i++) {
+      const d = baseDelay + seeds[i];
+      const gp = clamp((bedSettle - d) / Math.max(0.28, 1.0 - d), 0.0, 1.0);
+      const ease = 1.0 - Math.pow(1.0 - gp, 2.4);
+      const t = clamp((ease - 0.72) / 0.26, 0.0, 1.0);
+      acc += t * t * (3.0 - 2.0 * t);
+    }
+    return acc * 0.25;
+  }
+
   const cy = clamp(y, 0.0, 1.0);
   const baseDelay = (1.0 - cy) * 0.30;
   const seeds = [0.03, 0.09, 0.15, 0.21];
@@ -127,10 +149,400 @@ function packLayerInstances(grains) {
   return data;
 }
 
-export function buildGrainBed(aspect = 2.0, isMobile = false, explicitVariant) {
+function buildPortraitGrainBed(aspect, viewportH, viewportW, variant) {
+  const rng = mulberry32(20261129);
+  const safeAsp = Math.max(0.35, Math.min(aspect, 1.1));
+  const safeH = Math.max(520, viewportH || 800);
+  const safeW = Math.max(320, viewportW || 390);
+  const isTabletPortrait = safeW >= 600;
+
+  // Horizontal slightly tilted band spanning well past left & right edges (zero cut ends)
+  const bedCenterY = (x) =>
+    0.70 + (x - 0.5) * 0.055 + Math.sin(x * 4.8 + 0.4) * 0.014;
+  const bedHeight = () => 0.20;
+  const edgeWaveTop = (x) =>
+    Math.sin(x * 11.4 + 0.6) * 0.011 + Math.cos(x * 21.8 - 1.1) * 0.006;
+  const edgeWaveBot = (x) =>
+    Math.cos(x * 10.6 + 1.9) * 0.012 + Math.sin(x * 19.7 + 0.5) * 0.006;
+
+  const topContour = (x) => bedCenterY(x) - 0.10 + edgeWaveTop(x);
+  const bottomContour = (x) => bedCenterY(x) + 0.10 + edgeWaveBot(x);
+
+  // Strict 18..36 CSS px visible grain size (full visible height = 2 * ry * safeH)
+  const ryMin = 9.0 / safeH;
+  const ryMax = 18.0 / safeH;
+  const sampleSkewedRy = () => {
+    const t = Math.pow(rng(), 2.0);
+    return ryMin + t * (ryMax - ryMin);
+  };
+
+  // Portrait Stage 5 puts bed at screenY ~ 0.30 (worldY 0.70 -> camY 0.90), so grains fall downward across full height
+  const assignPortraitFall = () => {
+    const landX = -0.04 + rng() * 1.08;
+    const landY = 0.36 + rng() * 0.69; // 0.36..1.05
+    const yNorm = clamp(landY, 0.0, 1.0);
+    const fallDelay = clamp((1.0 - yNorm) * 0.36 + (rng() - 0.35) * 0.16, 0.01, 0.52);
+    return { landX, landY, fallDelay, isExtraTop: 0.0 };
+  };
+
+  const packHorizontalLayer = (cols, rows, padY, baseBright, minRyFloor = 0) => {
+    const grains = [];
+    for (let ix = 0; ix < cols; ix++) {
+      for (let iy = 0; iy < rows; iy++) {
+        const stagger = (ix % 2) * (0.45 / rows);
+        const cx = -0.22 + ((ix + 0.12 + rng() * 0.76) / cols) * 1.44;
+        const tY = topContour(cx) - padY;
+        const bY = bottomContour(cx) + padY;
+        const v = clamp((iy + 0.12 + rng() * 0.76) / rows + stagger, 0.005, 0.995);
+        const cy = tY + v * (bY - tY);
+        const fall = assignPortraitFall();
+        grains.push({
+          cx,
+          cy,
+          ry: Math.max(minRyFloor, sampleSkewedRy()),
+          rot: rng() * Math.PI * 2,
+          cellIdx: Math.floor(rng() * ATLAS_GRAIN_COUNT),
+          flipX: rng() < 0.5 ? -1.0 : 1.0,
+          bright: baseBright * (0.85 + rng() * 0.30),
+          seed: rng(),
+          ...fall,
+        });
+      }
+    }
+    return grains;
+  };
+
+  // Reduced counts tailored for smooth 60fps portrait mobile & portrait tablet with closed core
+  const layer0 = packHorizontalLayer(
+    isTabletPortrait ? 66 : 46,
+    isTabletPortrait ? 16 : 13,
+    0.012,
+    0.50,
+    ryMin * 1.15
+  );
+  const layer1 = packHorizontalLayer(
+    isTabletPortrait ? 54 : 38,
+    isTabletPortrait ? 14 : 11,
+    0.005,
+    0.75
+  );
+  const layer2 = packHorizontalLayer(
+    isTabletPortrait ? 46 : 32,
+    isTabletPortrait ? 11 : 9,
+    0.0,
+    1.00
+  );
+
+  // Sparse stray grains ONLY along edges (never encroaching into upper text/button region)
+  const coreTotal = layer0.length + layer1.length + layer2.length;
+  const strayCount = Math.min(Math.floor(coreTotal * 0.026), isTabletPortrait ? 48 : 35);
+  const strayGrains = [];
+  for (let s = 0; s < strayCount; s++) {
+    const cx = -0.06 + rng() * 1.12;
+    const isTopEdge = rng() < 0.42;
+    const edgeY = isTopEdge ? topContour(cx) : bottomContour(cx);
+    const cy = edgeY + (isTopEdge ? -1 : 1) * (0.008 + Math.pow(rng(), 1.4) * 0.024);
+    if (cy < topContour(cx) - 0.028) continue;
+    const fall = assignPortraitFall();
+    strayGrains.push({
+      cx,
+      cy,
+      ry: ryMin * (0.78 + rng() * 0.38),
+      rot: rng() * Math.PI * 2,
+      cellIdx: Math.floor(rng() * ATLAS_GRAIN_COUNT),
+      flipX: rng() < 0.5 ? -1.0 : 1.0,
+      bright: 0.75 * (0.85 + rng() * 0.30),
+      seed: rng(),
+      ...fall,
+    });
+  }
+
+  // Focal grain near upper entry contour
+  const heroX = 0.5;
+  const heroY = topContour(heroX) + 0.022;
+  const heroRy = ryMax * 0.92;
+  layer2.push({
+    cx: heroX,
+    cy: heroY,
+    ry: heroRy,
+    rot: 0.72,
+    cellIdx: 1,
+    flipX: 1.0,
+    bright: 1.04,
+    seed: 0.777,
+    landX: 0.5,
+    landY: 0.72,
+    fallDelay: 0.16,
+    isExtraTop: 0.0,
+  });
+
+  // Continuation grains from above top edge for full-screen collapse transition
+  const buildExtraTopLayer = (cols, rows, baseBright) => {
+    const extra = [];
+    for (let iy = 0; iy < rows; iy++) {
+      for (let ix = 0; ix < cols; ix++) {
+        const landX = -0.04 + ((ix + 0.12 + rng() * 0.76) / cols) * 1.08;
+        const landY = -0.04 + ((iy + 0.12 + rng() * 0.76) / rows) * 0.68;
+        const yNorm = clamp(landY, 0.0, 1.0);
+        const fallDelay = clamp(0.18 + (1.0 - yNorm) * 0.34 + (rng() - 0.5) * 0.12, 0.14, 0.52);
+        extra.push({
+          cx: landX,
+          cy: -0.22 - rng() * 0.25,
+          ry: sampleSkewedRy(),
+          rot: rng() * Math.PI * 2,
+          cellIdx: Math.floor(rng() * ATLAS_GRAIN_COUNT),
+          flipX: rng() < 0.5 ? -1.0 : 1.0,
+          bright: baseBright * (0.85 + rng() * 0.30),
+          seed: rng(),
+          landX,
+          landY,
+          fallDelay,
+          isExtraTop: 1.0,
+        });
+      }
+    }
+    return extra;
+  };
+
+  const extra0 = buildExtraTopLayer(isTabletPortrait ? 32 : 24, isTabletPortrait ? 18 : 16, 0.50);
+  const extra1 = buildExtraTopLayer(isTabletPortrait ? 26 : 20, isTabletPortrait ? 15 : 14, 0.75);
+  const extra2 = buildExtraTopLayer(isTabletPortrait ? 22 : 16, isTabletPortrait ? 12 : 12, 1.00);
+
+  // Representative obstacles for portrait vertical flow SDF
+  const combinedFront = [...layer1, ...layer2];
+  const stepSkip = Math.max(1, Math.floor(combinedFront.length / 260));
+  const obstacleGrains = [];
+  for (let i = 0; i < combinedFront.length; i += stepSkip) {
+    obstacleGrains.push(combinedFront[i]);
+  }
+
+  const gridW = 96;
+  const gridH = 192;
+  const total = gridW * gridH;
+  const sdf = new Float32Array(total);
+  const normX = new Float32Array(total);
+  const normY = new Float32Array(total);
+  const solid = new Uint8Array(total);
+
+  const bucketCols = 16;
+  const bucketRows = 32;
+  const buckets = Array.from({ length: bucketCols * bucketRows }, () => []);
+  const pad = 0.04;
+  for (const g of obstacleGrains) {
+    const rx = g.ry / safeAsp;
+    const bx0 = Math.max(0, Math.floor((g.cx - rx - pad) * bucketCols));
+    const bx1 = Math.min(bucketCols - 1, Math.floor((g.cx + rx + pad) * bucketCols));
+    const by0 = Math.max(0, Math.floor((g.cy - g.ry - pad) * bucketRows));
+    const by1 = Math.min(bucketRows - 1, Math.floor((g.cy + g.ry + pad) * bucketRows));
+    for (let by = by0; by <= by1; by++) {
+      for (let bx = bx0; bx <= bx1; bx++) {
+        buckets[by * bucketCols + bx].push(g);
+      }
+    }
+  }
+
+  for (let j = 0; j < gridH; j++) {
+    const py = (j + 0.5) / gridH;
+    const by = Math.min(bucketRows - 1, Math.floor(py * bucketRows));
+    for (let i = 0; i < gridW; i++) {
+      const px = (i + 0.5) / gridW;
+      const idx = j * gridW + i;
+      const bx = Math.min(bucketCols - 1, Math.floor(px * bucketCols));
+      const candidates = buckets[by * bucketCols + bx];
+      let minD = 0.09;
+      for (let k = 0; k < candidates.length; k++) {
+        const g = candidates[k];
+        const d = Math.hypot((px - g.cx) * safeAsp, py - g.cy) - g.ry * 0.92;
+        if (d < minD) minD = d;
+      }
+      sdf[idx] = minD;
+      solid[idx] = minD <= 0.0008 ? 1 : 0;
+    }
+  }
+
+  for (let j = 0; j < gridH; j++) {
+    const jm = Math.max(0, j - 1);
+    const jp = Math.min(gridH - 1, j + 1);
+    for (let i = 0; i < gridW; i++) {
+      const im = Math.max(0, i - 1);
+      const ip = Math.min(gridW - 1, i + 1);
+      const idx = j * gridW + i;
+      const gx = sdf[j * gridW + ip] - sdf[j * gridW + im];
+      const gy = sdf[jp * gridW + i] - sdf[jm * gridW + i];
+      const len = Math.hypot(gx, gy) || 1;
+      normX[idx] = gx / len;
+      normY[idx] = gy / len;
+    }
+  }
+
+  // Vertical top-to-bottom potential flow around horizontal bed obstacles
+  const vx = new Float32Array(total);
+  const vy = new Float32Array(total);
+  const pressure = new Float32Array(total);
+  const div = new Float32Array(total);
+
+  for (let j = 0; j < gridH; j++) {
+    const py = (j + 0.5) / gridH;
+    for (let i = 0; i < gridW; i++) {
+      const px = (i + 0.5) / gridW;
+      const idx = j * gridW + i;
+      if (solid[idx]) {
+        vx[idx] = 0;
+        vy[idx] = 0;
+      } else {
+        vx[idx] = Math.sin(px * 10.0 + py * 3.5) * 0.04;
+        vy[idx] = 1.0;
+        if (sdf[idx] < 0.015) {
+          const nx = normX[idx];
+          const ny = normY[idx];
+          const vn = vx[idx] * nx + vy[idx] * ny;
+          if (vn < 0) {
+            vx[idx] -= vn * nx;
+            vy[idx] -= vn * ny;
+          }
+        }
+      }
+    }
+  }
+
+  for (let iter = 0; iter < 10; iter++) {
+    for (let j = 1; j < gridH - 1; j++) {
+      for (let i = 1; i < gridW - 1; i++) {
+        const idx = j * gridW + i;
+        if (solid[idx]) {
+          div[idx] = 0;
+          continue;
+        }
+        const vR = solid[idx + 1] ? 0 : vx[idx + 1];
+        const vL = solid[idx - 1] ? 0 : vx[idx - 1];
+        const vU = solid[idx - gridW] ? 0 : vy[idx - gridW];
+        const vD = solid[idx + gridW] ? 0 : vy[idx + gridW];
+        div[idx] = -0.5 * (vR - vL + vD - vU);
+      }
+    }
+    for (let pIter = 0; pIter < 10; pIter++) {
+      for (let j = 1; j < gridH - 1; j++) {
+        for (let i = 1; i < gridW - 1; i++) {
+          const idx = j * gridW + i;
+          if (solid[idx]) continue;
+          const pL = solid[idx - 1] ? pressure[idx] : pressure[idx - 1];
+          const pR = solid[idx + 1] ? pressure[idx] : pressure[idx + 1];
+          const pU = solid[idx - gridW] ? pressure[idx] : pressure[idx - gridW];
+          const pD = solid[idx + gridW] ? pressure[idx] : pressure[idx + gridW];
+          pressure[idx] = (div[idx] + pL + pR + pU + pD) * 0.25;
+        }
+      }
+    }
+    for (let j = 1; j < gridH - 1; j++) {
+      for (let i = 1; i < gridW - 1; i++) {
+        const idx = j * gridW + i;
+        if (solid[idx]) {
+          vx[idx] = 0;
+          vy[idx] = 0;
+          continue;
+        }
+        const pL = solid[idx - 1] ? pressure[idx] : pressure[idx - 1];
+        const pR = solid[idx + 1] ? pressure[idx] : pressure[idx + 1];
+        const pU = solid[idx - gridW] ? pressure[idx] : pressure[idx - gridW];
+        const pD = solid[idx + gridW] ? pressure[idx] : pressure[idx + gridW];
+        vx[idx] -= 0.5 * (pR - pL);
+        vy[idx] -= 0.5 * (pD - pU);
+        if (vy[idx] < 0.1 && sdf[idx] > 0.005) {
+          vy[idx] = 0.1 + vy[idx] * 0.5;
+        }
+      }
+    }
+  }
+
+  const sampleGrid = (arr, u, v) => {
+    const cu = Math.max(0, Math.min(0.999, u)) * (gridW - 1);
+    const cv = Math.max(0, Math.min(0.999, v)) * (gridH - 1);
+    const x0 = Math.floor(cu);
+    const y0 = Math.floor(cv);
+    const x1 = Math.min(gridW - 1, x0 + 1);
+    const y1 = Math.min(gridH - 1, y0 + 1);
+    const fx = cu - x0;
+    const fy = cv - y0;
+    const i00 = y0 * gridW + x0;
+    const i10 = y0 * gridW + x1;
+    const i01 = y1 * gridW + x0;
+    const i11 = y1 * gridW + x1;
+    return (
+      (arr[i00] * (1 - fx) + arr[i10] * fx) * (1 - fy) +
+      (arr[i01] * (1 - fx) + arr[i11] * fx) * fy
+    );
+  };
+
+  // Horizontal clarity band (no vertical divider: top amber -> bed -> bottom blue)
+  const flowTextureData = new Uint8Array(total * 4);
+  for (let j = 0; j < gridH; j++) {
+    const py = (j + 0.5) / gridH;
+    for (let i = 0; i < gridW; i++) {
+      const px = (i + 0.5) / gridW;
+      const idx = j * gridW + i;
+      const top = topContour(px);
+      const bot = bottomContour(px);
+      const hSpan = Math.max(0.08, bot - top);
+      const encVx = Math.max(0, Math.min(255, Math.round((vx[idx] * 0.38 + 0.5) * 255)));
+      const encVy = Math.max(0, Math.min(255, Math.round((vy[idx] * 0.38 + 0.25) * 255)));
+      const encSdf = Math.max(0, Math.min(255, Math.round((sdf[idx] * 8.0 + 0.35) * 255)));
+
+      let t = (py - (top - 0.02)) / (hSpan + 0.04);
+      t = Math.max(0, Math.min(1, t));
+      const smoothClarity = t * t * (3 - 2 * t);
+      const off = idx * 4;
+      flowTextureData[off] = encVx;
+      flowTextureData[off + 1] = encVy;
+      flowTextureData[off + 2] = encSdf;
+      flowTextureData[off + 3] = Math.round(smoothClarity * 255);
+    }
+  }
+
+  const backAll = [...layer0, ...strayGrains, ...extra0];
+  const midAll = [...layer1, ...extra1];
+  const frontAll = [...layer2, ...extra2];
+  const heroGrainCount = layer0.length + strayGrains.length + layer1.length + layer2.length;
+
+  return {
+    aspect: safeAsp,
+    isPortrait: true,
+    variant,
+    heroGrainCount,
+    totalGrainCount: backAll.length + midAll.length + frontAll.length,
+    strayCount: strayGrains.length,
+    bedCenterY,
+    bedHeight,
+    topContour,
+    bottomContour,
+    heroGrain: { x: heroX, y: heroY, r: heroRy },
+    gridW,
+    gridH,
+    flowTextureData,
+    sampleSDF: (u, v) => ({
+      d: sampleGrid(sdf, u, v),
+      nx: sampleGrid(normX, u, v),
+      ny: sampleGrid(normY, u, v),
+    }),
+    sampleFlow: (u, v) => ({
+      vx: sampleGrid(vx, u, v),
+      vy: sampleGrid(vy, u, v),
+    }),
+    layers: [
+      { depth: 0.30, grains: backAll, instances: packLayerInstances(backAll) },
+      { depth: 0.65, grains: midAll, instances: packLayerInstances(midAll) },
+      { depth: 1.00, grains: frontAll, instances: packLayerInstances(frontAll) },
+    ],
+  };
+}
+
+export function buildGrainBed(aspect = 2.0, isMobile = false, explicitVariant, options = {}) {
+  const variant = resolveBedVariant(explicitVariant);
+  if (options && options.isPortrait) {
+    return buildPortraitGrainBed(aspect, options.viewportH, options.viewportW, variant);
+  }
+
   const rng = mulberry32(20261127);
   const safeAsp = Math.max(aspect, 0.5);
-  const variant = resolveBedVariant(explicitVariant);
   const profile = isMobile ? BED_SHAPE_CONFIG.mobile : BED_SHAPE_CONFIG.desktop;
   const widthStops = profile.widths[variant] || profile.widths[BED_SHAPE_CONFIG.defaultVariant];
 
@@ -493,6 +905,7 @@ export function buildGrainBed(aspect = 2.0, isMobile = false, explicitVariant) {
 
   return {
     aspect,
+    isPortrait: false,
     variant,
     heroGrainCount,
     totalGrainCount: backAll.length + midAll.length + frontAll.length,

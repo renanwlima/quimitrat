@@ -41,18 +41,22 @@ uniform float uWaterReveal;
 uniform float uBedSettle;
 uniform float uCollapse;
 uniform float uReducedMotion;
+uniform float uIsPortrait;
 
-float bandSettlement(float y, float bedSettle) {
+float bandSettlement(float y, float bedSettle, float isPortrait) {
   if (bedSettle >= 0.999) return 1.0;
   if (bedSettle <= 0.001) return 0.0;
   float cy = clamp(y, 0.0, 1.0);
-  float baseDelay = (1.0 - cy) * 0.30;
+  float baseDelay = (isPortrait > 0.5) ? (1.0 - cy) * 0.14 : (1.0 - cy) * 0.30;
   float acc = 0.0;
   for (int i = 0; i < 4; i++) {
-    float d = baseDelay + (0.03 + float(i) * 0.06);
+    float seedOff = (isPortrait > 0.5) ? (0.04 + float(i) * 0.09) : (0.03 + float(i) * 0.06);
+    float d = baseDelay + seedOff;
     float gp = clamp((bedSettle - d) / max(0.28, 1.0 - d), 0.0, 1.0);
     float ease = 1.0 - pow(max(0.0001, 1.0 - gp), 2.4);
-    acc += smoothstep(0.76, 0.99, ease);
+    acc += (isPortrait > 0.5)
+      ? smoothstep(0.72, 0.98, ease)
+      : smoothstep(0.76, 0.99, ease);
   }
   return acc * 0.25;
 }
@@ -76,29 +80,50 @@ void main() {
   vec2 worldUv = (vUv - 0.5) / uCamZoom + uCamCenter;
   vec4 flow = texture2D(uFlowMap, clamp(worldUv, vec2(0.0), vec2(1.0)));
   float clarity = flow.a;
-  float settledY = bandSettlement(worldUv.y, uBedSettle);
-  float distRight = max(0.0, worldUv.x - 0.38);
-  float blueFront = smoothstep(distRight * 0.55, distRight * 0.55 + 0.45, settledY);
-  float effClarity = clarity * settledY * blueFront * smoothstep(0.02, 0.96, uWaterReveal);
+  float settledY = bandSettlement(worldUv.y, uBedSettle, uIsPortrait);
 
-  // Richer warm amber entrance (#D99A3E edge -> #E8BC72 near bed)
   vec3 richAmberEdge = vec3(0.851, 0.604, 0.243);
   vec3 warmAmberMid  = vec3(0.910, 0.737, 0.447);
-  float leftRamp = smoothstep(0.0, 0.34, worldUv.x);
-  vec3 turbidCol = mix(richAmberEdge, warmAmberMid, leftRamp);
-
-  // Vivid treated blue (#BDE8F2 near bed -> #4FB0D0 right edge)
-  vec3 clearNearBed = vec3(0.741, 0.910, 0.949);
+  vec3 clearNearBed  = vec3(0.741, 0.910, 0.949);
   vec3 vividBlueEdge = vec3(0.310, 0.690, 0.816);
-  float rightRamp = smoothstep(0.56, 1.0, worldUv.x);
-  vec3 clearCol = mix(clearNearBed, vividBlueEdge, rightRamp);
 
-  // Clean subtle caustics only in clear treated zone
+  float effClarity;
+  vec3 turbidCol;
+  vec3 clearCol;
   vec2 cUv = vec2(worldUv.x * uAspect, worldUv.y);
-  float causticA = noise(cUv * 7.5 + vec2(-uTime * 0.28, uTime * 0.14));
-  float causticB = noise(cUv * 12.0 + vec2(-uTime * 0.42, -uTime * 0.16));
-  float softCaustic = smoothstep(0.42, 0.82, causticA * 0.55 + causticB * 0.45);
-  clearCol += vec3(0.028, 0.042, 0.052) * softCaustic * smoothstep(0.55, 0.98, effClarity);
+
+  if (uIsPortrait > 0.5) {
+    float settledBand = bandSettlement(0.70, uBedSettle, 1.0);
+    float distDown = max(0.0, worldUv.y - 0.70);
+    float blueFront = smoothstep(distDown * 0.65, distDown * 0.65 + 0.35, settledBand);
+    effClarity = clarity * settledBand * blueFront * smoothstep(0.02, 0.96, uWaterReveal);
+
+    float topRamp = smoothstep(0.0, 0.55, worldUv.y);
+    turbidCol = mix(richAmberEdge, warmAmberMid, topRamp);
+
+    float botRamp = smoothstep(0.74, 1.0, worldUv.y);
+    clearCol = mix(clearNearBed, vividBlueEdge, botRamp);
+
+    float causticA = noise(cUv * 7.5 + vec2(uTime * 0.14, -uTime * 0.28));
+    float causticB = noise(cUv * 12.0 + vec2(-uTime * 0.16, -uTime * 0.42));
+    float softCaustic = smoothstep(0.42, 0.82, causticA * 0.55 + causticB * 0.45);
+    clearCol += vec3(0.028, 0.042, 0.052) * softCaustic * smoothstep(0.55, 0.98, effClarity);
+  } else {
+    float distRight = max(0.0, worldUv.x - 0.38);
+    float blueFront = smoothstep(distRight * 0.55, distRight * 0.55 + 0.45, settledY);
+    effClarity = clarity * settledY * blueFront * smoothstep(0.02, 0.96, uWaterReveal);
+
+    float leftRamp = smoothstep(0.0, 0.34, worldUv.x);
+    turbidCol = mix(richAmberEdge, warmAmberMid, leftRamp);
+
+    float rightRamp = smoothstep(0.56, 1.0, worldUv.x);
+    clearCol = mix(clearNearBed, vividBlueEdge, rightRamp);
+
+    float causticA = noise(cUv * 7.5 + vec2(-uTime * 0.28, uTime * 0.14));
+    float causticB = noise(cUv * 12.0 + vec2(-uTime * 0.42, -uTime * 0.16));
+    float softCaustic = smoothstep(0.42, 0.82, causticA * 0.55 + causticB * 0.45);
+    clearCol += vec3(0.028, 0.042, 0.052) * softCaustic * smoothstep(0.55, 0.98, effClarity);
+  }
 
   // Direct transition from warm amber to vivid blue behind the opaque carbon bed
   float tClear = smoothstep(0.28, 0.72, effClarity);
@@ -146,6 +171,7 @@ uniform float uCamZoom;
 uniform float uBedSettle;
 uniform float uCollapse;
 uniform float uReducedMotion;
+uniform float uIsPortrait;
 uniform vec2 uViewport;
 uniform float uIsShadow;
 
@@ -155,7 +181,7 @@ varying vec2 vClampMin;
 varying vec2 vClampMax;
 
 void main() {
-  float safeAsp = max(uAspect, 0.5);
+  float safeAsp = (uIsPortrait > 0.5) ? max(uAspect, 0.35) : max(uAspect, 0.5);
   float seed = aInstB.w;
   float isExtraTop = aInstFall.w;
 
@@ -170,8 +196,10 @@ void main() {
 
     vec2 center = aInstA.xy;
     if (uBedSettle < 0.999 && uReducedMotion < 0.5) {
-      // Drop staggered strictly from above top screen edge directly into final "<" positions
-      float delay = (1.0 - clamp(aInstA.y, 0.0, 1.0)) * 0.30 + fract(seed * 7.3) * 0.24;
+      // Drop staggered strictly from above top screen edge directly into final bed positions
+      float delay = (uIsPortrait > 0.5)
+        ? (1.0 - clamp(aInstA.y, 0.0, 1.0)) * 0.14 + fract(seed * 7.3) * 0.34
+        : (1.0 - clamp(aInstA.y, 0.0, 1.0)) * 0.30 + fract(seed * 7.3) * 0.24;
       float gp = clamp((uBedSettle - delay) / max(0.28, 1.0 - delay), 0.0, 1.0);
       float ease = 1.0 - pow(max(0.0001, 1.0 - gp), 2.4);
       vec2 startPos = vec2(aInstA.x + (fract(seed * 13.7) - 0.5) * 0.08, -0.14 - fract(seed * 9.7) * 0.26);
@@ -439,6 +467,7 @@ export class FiltrationRenderer {
       uBedSettle: gl.getUniformLocation(this.waterProg, 'uBedSettle'),
       uCollapse: gl.getUniformLocation(this.waterProg, 'uCollapse'),
       uReducedMotion: gl.getUniformLocation(this.waterProg, 'uReducedMotion'),
+      uIsPortrait: gl.getUniformLocation(this.waterProg, 'uIsPortrait'),
     };
 
     this.flowTex = gl.createTexture();
@@ -468,6 +497,7 @@ export class FiltrationRenderer {
       uBedSettle: gl.getUniformLocation(this.grainProg, 'uBedSettle'),
       uCollapse: gl.getUniformLocation(this.grainProg, 'uCollapse'),
       uReducedMotion: gl.getUniformLocation(this.grainProg, 'uReducedMotion'),
+      uIsPortrait: gl.getUniformLocation(this.grainProg, 'uIsPortrait'),
       uViewport: gl.getUniformLocation(this.grainProg, 'uViewport'),
       uIsShadow: gl.getUniformLocation(this.grainProg, 'uIsShadow'),
       uAtlas: gl.getUniformLocation(this.grainProg, 'uAtlas'),
@@ -607,6 +637,8 @@ export class FiltrationRenderer {
     gl.uniform1f(this.waterLocs.uBedSettle, bedSettle);
     gl.uniform1f(this.waterLocs.uCollapse, collapseClamped);
     gl.uniform1f(this.waterLocs.uReducedMotion, rmFlag);
+    const portraitFlag = this.bed?.isPortrait ? 1.0 : 0.0;
+    gl.uniform1f(this.waterLocs.uIsPortrait, portraitFlag);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.disableVertexAttribArray(this.waterLocs.aPos);
 
@@ -623,6 +655,7 @@ export class FiltrationRenderer {
       gl.uniform1f(this.grainLocs.uBedSettle, bedSettle);
       gl.uniform1f(this.grainLocs.uCollapse, collapseClamped);
       gl.uniform1f(this.grainLocs.uReducedMotion, rmFlag);
+      gl.uniform1f(this.grainLocs.uIsPortrait, portraitFlag);
       gl.uniform2f(this.grainLocs.uViewport, this.canvas.width, this.canvas.height);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, this.quadCornerBuf);
@@ -752,7 +785,10 @@ export class FiltrationRenderer {
     const bedSettle = intro?.bedSettle ?? 1.0;
 
     ctx.save();
-    const amberGrad = ctx.createLinearGradient(0, 0, w, 0);
+    const isPortrait = Boolean(this.bed?.isPortrait);
+    const amberGrad = isPortrait
+      ? ctx.createLinearGradient(0, 0, 0, h)
+      : ctx.createLinearGradient(0, 0, w, 0);
     amberGrad.addColorStop(0.0, '#D99A3E');
     amberGrad.addColorStop(1.0, '#E8BC72');
     ctx.fillStyle = amberGrad;
@@ -761,11 +797,13 @@ export class FiltrationRenderer {
     const blueAmt = Math.max(0, Math.min(1, (bedSettle - 0.15) / 0.85));
     if (blueAmt > 0.01) {
       ctx.globalAlpha = blueAmt;
-      const grad = ctx.createLinearGradient(0, 0, w, 0);
+      const grad = isPortrait
+        ? ctx.createLinearGradient(0, 0, 0, h)
+        : ctx.createLinearGradient(0, 0, w, 0);
       grad.addColorStop(0.0, '#D99A3E');
-      grad.addColorStop(0.30, '#E8BC72');
-      grad.addColorStop(0.50, '#D2DBDF');
-      grad.addColorStop(0.66, '#BDE8F2');
+      grad.addColorStop(isPortrait ? 0.55 : 0.30, '#E8BC72');
+      grad.addColorStop(isPortrait ? 0.70 : 0.50, '#D2DBDF');
+      grad.addColorStop(isPortrait ? 0.80 : 0.66, '#BDE8F2');
       grad.addColorStop(1.0, '#4FB0D0');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);

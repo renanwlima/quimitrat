@@ -1155,8 +1155,9 @@ button {
 
   .qm-lines-photo-stage {
     height: clamp(240px, 58vw, 380px);
-    max-width: 580px;
+    max-width: min(100%, 580px);
     margin: 0 auto;
+    overflow: hidden;
   }
 
   .qm-sacks-grid {
@@ -1166,8 +1167,8 @@ button {
 
 @media (max-width: 720px) {
   .qm-nav-wrap {
-    top: 12px;
-    width: calc(100% - 20px);
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    width: calc(100% - 20px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   }
 
   .qm-nav-float {
@@ -1186,40 +1187,128 @@ button {
     padding: 9px 15px;
     font-size: 0.84rem;
   }
+}
+
+/* Portrait mobile & tablet (<= 1100px upright only — desktop & landscape >= 1024px untouched) */
+@media (orientation: portrait) and (max-width: 1100px) {
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  .qm-container {
+    padding-inline: max(20px, calc(16px + env(safe-area-inset-left, 0px)))
+      max(20px, calc(16px + env(safe-area-inset-right, 0px)));
+  }
+
+  .qm-sticky-stage {
+    height: 100vh;
+    height: 100lvh;
+    max-height: 100lvh;
+    background-color: #D99A3E;
+  }
+
+  .qm-overlay-layer {
+    height: 100svh;
+    bottom: auto;
+  }
+
+  .qm-nav-wrap {
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    width: calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  }
+
+  .qm-brand,
+  .qm-nav-link,
+  .qm-pill-cta,
+  .qm-pill-ghost,
+  .qm-pill-choice,
+  .qm-mobile-menu-btn,
+  .qm-footer-link,
+  a.qm-footer-contact-value {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .qm-mobile-menu-btn {
+    min-width: 44px;
+    justify-content: center;
+  }
+
+  .qm-mobile-drawer a {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    padding: 10px 12px;
+  }
+
+  .qm-input {
+    min-height: 48px;
+    font-size: 16px;
+  }
 
   .qm-hero-float {
-    top: 84px;
-    left: 16px;
-    max-width: min(43vw, 300px);
+    top: calc(76px + env(safe-area-inset-top, 0px));
+    left: calc(24px + env(safe-area-inset-left, 0px));
+    right: calc(24px + env(safe-area-inset-right, 0px));
+    max-width: none;
     gap: 12px;
   }
 
   .qm-hero-title {
-    font-size: clamp(1.32rem, 4.8vw, 2.4rem);
+    font-size: clamp(1.75rem, 7.6vw, 3.1rem);
+    max-width: 14ch;
   }
 
   .qm-hero-lead {
-    font-size: clamp(0.84rem, 3.2vw, 1rem);
+    font-size: clamp(0.92rem, 3.5vw, 1.12rem);
+    max-width: 34ch;
+    line-height: 1.46;
   }
 
   .qm-flow-labels {
-    bottom: 24px;
+    display: none;
   }
 
-  .qm-story-caption-wrap,
-  .qm-story-caption-wrap--right {
-    top: 63%;
+  .qm-story-track--portrait .qm-story-caption-wrap {
+    top: calc(29svh + env(safe-area-inset-top, 0px) * 0.5);
     bottom: auto;
-    transform: none;
-    left: 20px;
-    right: 20px;
+    transform: translateY(-50%);
+    left: calc(24px + env(safe-area-inset-left, 0px));
+    right: calc(24px + env(safe-area-inset-right, 0px));
     width: auto;
-    max-width: calc(100vw - 40px);
+    max-width: none;
     text-align: left;
+  }
+
+  .qm-story-track--portrait .qm-story-caption-wrap--right {
+    top: 66svh;
+    bottom: auto;
+    transform: translateY(-50%);
+    left: calc(24px + env(safe-area-inset-left, 0px));
+    right: calc(24px + env(safe-area-inset-right, 0px));
+    width: auto;
+    max-width: none;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     align-items: flex-start;
   }
 
   .qm-story-sentence {
-    font-size: clamp(28px, 7.2vw, 32px);
+    font-size: clamp(24px, 6.2vw, 38px);
+    line-height: 1.14;
+  }
+
+  .qm-section--history {
+    margin-top: -36svh;
+  }
+
+  .qm-footer {
+    padding-bottom: max(28px, calc(24px + env(safe-area-inset-bottom, 0px)));
+  }
+
+  .qm-footer-wordmark {
+    font-size: clamp(2.5rem, 11vw, 6.5rem);
+    max-width: 100%;
   }
 }

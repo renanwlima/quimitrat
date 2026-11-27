@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import FiltrationCanvas from './FiltrationCanvas';
 import { CONTENT } from '../content';
+import { PORTRAIT_MEDIA_QUERY } from '../webgl/grainBed';
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
@@ -24,16 +25,27 @@ function stageEnvelope(progress, start, end) {
   return Math.min(fadeIn, fadeOut);
 }
 
-export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDarkChange, onAtlasReady, children }) {
+export default function ScrollStory({
+  introRef,
+  uiRevealed = true,
+  onCurtainDarkChange,
+  onHeroChromeChange,
+  onAtlasReady,
+  children,
+}) {
   const trackRef = useRef(null);
   const spacerRef = useRef(null);
   const cameraRef = useRef({ x: 0.5, y: 0.5, zoom: 1.0 });
   const curtainProgressRef = useRef(0);
   const lastCurtainDarkRef = useRef(false);
+  const lastCleanBaseRef = useRef(false);
   const { hero } = CONTENT;
 
   const [rawProgress, setRawProgress] = useState(0);
   const [progress, setProgress] = useState(0);
+  const [isPortrait, setIsPortrait] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia(PORTRAIT_MEDIA_QUERY).matches : false
+  );
   const [reducedMotion, setReducedMotion] = useState(() =>
     typeof window !== 'undefined'
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -49,33 +61,60 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
+  useEffect(() => {
+    const pq = window.matchMedia(PORTRAIT_MEDIA_QUERY);
+    const syncPortrait = () => setIsPortrait(pq.matches);
+    syncPortrait();
+    pq.addEventListener('change', syncPortrait);
+    window.addEventListener('orientationchange', syncPortrait);
+    return () => {
+      pq.removeEventListener('change', syncPortrait);
+      window.removeEventListener('orientationchange', syncPortrait);
+    };
+  }, []);
+
   // Natural non-hijacked scroll listener driving rigid camera framing + final grain transition
   useEffect(() => {
-    const computeCameraFromProgress = (p) => {
-      const isMobile = typeof window !== 'undefined' && window.innerWidth < 720;
+    const portraitQuery = window.matchMedia(PORTRAIT_MEDIA_QUERY);
 
-      // Move bed as a rigid block to the opposite half BEFORE each phrase appears, starting at p = 0 (no dead zone)
-      const keyframes = isMobile
+    const computeCameraFromProgress = (p, portraitNow) => {
+      const isNarrowLandscape =
+        !portraitNow && typeof window !== 'undefined' && window.innerWidth < 720;
+
+      // Portrait (mobile/tablet upright <= 1100px): bed centered at 70% initially, drops to 75% (amber captions),
+      // rises rigidly to 30% (clean blue captions + CTA) without crossing behind visible text
+      const keyframes = portraitNow
         ? [
-            { p: 0.0, x: 0.5, y: 0.5, zoom: 1.0 },
-            { p: 0.10, x: 0.36, y: 1.04, zoom: 1.12 },
-            { p: 0.31, x: 0.38, y: 1.05, zoom: 1.18 },
-            { p: 0.50, x: 0.44, y: 1.06, zoom: 1.28 },
-            { p: 0.67, x: 0.44, y: 1.06, zoom: 1.38 },
-            { p: 0.76, x: 0.66, y: 1.04, zoom: 1.12 },
-            { p: 0.89, x: 0.66, y: 1.04, zoom: 1.12 },
-            { p: 1.0, x: 0.66, y: 1.04, zoom: 1.10 },
+            { p: 0.0, x: 0.5, y: 0.50, zoom: 1.0 },
+            { p: 0.10, x: 0.5, y: 0.45, zoom: 1.0 },
+            { p: 0.31, x: 0.5, y: 0.45, zoom: 1.0 },
+            { p: 0.50, x: 0.5, y: 0.45, zoom: 1.0 },
+            { p: 0.67, x: 0.5, y: 0.45, zoom: 1.0 },
+            { p: 0.76, x: 0.5, y: 0.90, zoom: 1.0 },
+            { p: 0.89, x: 0.5, y: 0.90, zoom: 1.0 },
+            { p: 1.0, x: 0.5, y: 0.90, zoom: 1.0 },
           ]
-        : [
-            { p: 0.0, x: 0.5, y: 0.5, zoom: 1.0 },
-            { p: 0.10, x: 0.20, y: 0.5, zoom: 1.18 },
-            { p: 0.31, x: 0.20, y: 0.5, zoom: 1.24 },
-            { p: 0.50, x: 0.21, y: 0.5, zoom: 1.34 },
-            { p: 0.67, x: 0.22, y: 0.5, zoom: 1.46 },
-            { p: 0.76, x: 0.80, y: 0.5, zoom: 1.18 },
-            { p: 0.89, x: 0.80, y: 0.5, zoom: 1.18 },
-            { p: 1.0, x: 0.80, y: 0.5, zoom: 1.12 },
-          ];
+        : isNarrowLandscape
+          ? [
+              { p: 0.0, x: 0.5, y: 0.5, zoom: 1.0 },
+              { p: 0.10, x: 0.36, y: 1.04, zoom: 1.12 },
+              { p: 0.31, x: 0.38, y: 1.05, zoom: 1.18 },
+              { p: 0.50, x: 0.44, y: 1.06, zoom: 1.28 },
+              { p: 0.67, x: 0.44, y: 1.06, zoom: 1.38 },
+              { p: 0.76, x: 0.66, y: 1.04, zoom: 1.12 },
+              { p: 0.89, x: 0.66, y: 1.04, zoom: 1.12 },
+              { p: 1.0, x: 0.66, y: 1.04, zoom: 1.10 },
+            ]
+          : [
+              { p: 0.0, x: 0.5, y: 0.5, zoom: 1.0 },
+              { p: 0.10, x: 0.20, y: 0.5, zoom: 1.18 },
+              { p: 0.31, x: 0.20, y: 0.5, zoom: 1.24 },
+              { p: 0.50, x: 0.21, y: 0.5, zoom: 1.34 },
+              { p: 0.67, x: 0.22, y: 0.5, zoom: 1.46 },
+              { p: 0.76, x: 0.80, y: 0.5, zoom: 1.18 },
+              { p: 0.89, x: 0.80, y: 0.5, zoom: 1.18 },
+              { p: 1.0, x: 0.80, y: 0.5, zoom: 1.12 },
+            ];
 
       let k0 = keyframes[0];
       let k1 = keyframes[keyframes.length - 1];
@@ -89,7 +128,6 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
 
       const span = Math.max(0.0001, k1.p - k0.p);
       const rawT = clamp01((p - k0.p) / span);
-      // Immediate response on first wheel tick (non-zero initial slope from p=0)
       const t = k0.p === 0 ? 1 - Math.pow(1 - rawT, 1.8) : smoothstep(rawT);
       cameraRef.current = {
         x: lerp(k0.x, k1.x, t),
@@ -105,6 +143,7 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
       const rect = el.getBoundingClientRect();
       const scrollable = Math.max(1, spacer.offsetHeight);
       const rawP = clamp01(-rect.top / scrollable);
+      const portraitNow = portraitQuery.matches;
 
       // 0..0.80 preserves the 5-stage scroll story; 0.80..1.0 (~96svh <= 1 viewport) drops grains into #sobre
       const storyP = clamp01(rawP / 0.8);
@@ -117,19 +156,35 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
         if (onCurtainDarkChange) onCurtainDarkChange(curtainDark);
       }
 
+      const cleanWaterBase = portraitNow && storyP >= 0.71 && !curtainDark;
+      if (cleanWaterBase !== lastCleanBaseRef.current || curtainDark !== lastCurtainDarkRef.current) {
+        lastCleanBaseRef.current = cleanWaterBase;
+      }
+      if (onHeroChromeChange) {
+        onHeroChromeChange({
+          curtainDark,
+          cleanWaterBase,
+          isPortrait: portraitNow,
+        });
+      }
+
       setRawProgress(rawP);
       setProgress(storyP);
-      computeCameraFromProgress(storyP);
+      computeCameraFromProgress(storyP, portraitNow);
     };
 
     updateFromScroll();
     window.addEventListener('scroll', updateFromScroll, { passive: true });
     window.addEventListener('resize', updateFromScroll, { passive: true });
+    window.addEventListener('orientationchange', updateFromScroll, { passive: true });
+    portraitQuery.addEventListener('change', updateFromScroll);
     return () => {
       window.removeEventListener('scroll', updateFromScroll);
       window.removeEventListener('resize', updateFromScroll);
+      window.removeEventListener('orientationchange', updateFromScroll);
+      portraitQuery.removeEventListener('change', updateFromScroll);
     };
-  }, [onCurtainDarkChange]);
+  }, [onCurtainDarkChange, onHeroChromeChange]);
 
   const scrollToQuote = () => {
     const target = document.getElementById('orcamento');
@@ -175,7 +230,12 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
   };
 
   return (
-    <div ref={trackRef} className="qm-story-track" id="topo" data-nav-theme="light">
+    <div
+      ref={trackRef}
+      className={`qm-story-track${isPortrait ? ' qm-story-track--portrait' : ''}`}
+      id="topo"
+      data-nav-theme="light"
+    >
       {/* Anchor markers along natural scroll distance (scaled to 480svh spacer) */}
       <span id="historia-entrada" style={{ position: 'absolute', top: '96svh' }} aria-hidden="true" />
       <span id="historia-leito" style={{ position: 'absolute', top: '192svh' }} aria-hidden="true" />
@@ -215,19 +275,21 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
             </div>
           </div>
 
-          {/* Unboxed minimal edge labels visible in opening overview */}
-          <div
-            className="qm-flow-labels"
-            style={{
-              opacity: heroOpacity,
-              transition: progress > 0.002 ? 'none' : undefined,
-            }}
-          >
-            <span className="qm-flow-word">{hero.flowLabels.left}</span>
-            <span className="qm-flow-word">{hero.flowLabels.right}</span>
-          </div>
+          {/* Unboxed minimal edge labels visible in opening overview (desktop/landscape only) */}
+          {!isPortrait && (
+            <div
+              className="qm-flow-labels"
+              style={{
+                opacity: heroOpacity,
+                transition: progress > 0.002 ? 'none' : undefined,
+              }}
+            >
+              <span className="qm-flow-word">{hero.flowLabels.left}</span>
+              <span className="qm-flow-word">{hero.flowLabels.right}</span>
+            </div>
+          )}
 
-          {/* Stages 1–3: Vertically centered in the grain-free left 42% on desktop / bottom 40% on mobile */}
+          {/* Stages 1–3 */}
           {[1, 2, 3].map((idx) => (
             <div
               key={idx}
@@ -235,32 +297,32 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
               style={{
                 opacity: stageOpacities[idx],
                 marginTop: `${stageVerticalShift(idx).toFixed(1)}px`,
-                pointerEvents: stageOpacities[idx] > 0.2 ? 'auto' : 'none',
+                pointerEvents: stageOpacities[idx] > 0.25 ? 'auto' : 'none',
               }}
             >
               <p className="qm-story-sentence">{hero.stages[idx - 1]}</p>
             </div>
           ))}
 
-          {/* Stage 4: Vertically centered in the grain-free right 42% on desktop / bottom 40% on mobile */}
+          {/* Stage 4 */}
           <div
             className="qm-story-caption-wrap qm-story-caption-wrap--right"
             style={{
               opacity: stageOpacities[4],
               marginTop: `${stageVerticalShift(4).toFixed(1)}px`,
-              pointerEvents: stageOpacities[4] > 0.2 ? 'auto' : 'none',
+              pointerEvents: stageOpacities[4] > 0.25 ? 'auto' : 'none',
             }}
           >
             <p className="qm-story-sentence">{hero.stages[3]}</p>
           </div>
 
-          {/* Stage 5: Quote callout using the exact same framing & typography */}
+          {/* Stage 5 */}
           <div
             className="qm-story-caption-wrap qm-story-caption-wrap--right"
             style={{
               opacity: stageOpacities[5],
               marginTop: `${stageVerticalShift(5).toFixed(1)}px`,
-              pointerEvents: stageOpacities[5] > 0.2 ? 'auto' : 'none',
+              pointerEvents: stageOpacities[5] > 0.35 ? 'auto' : 'none',
             }}
           >
             <p className="qm-story-sentence" style={{ marginBottom: '22px' }}>
@@ -275,7 +337,6 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
             </button>
           </div>
         </div>
-
       </div>
 
       {/* Scroll distance spacer driving stages 0..5 + 1-viewport grain transition */}

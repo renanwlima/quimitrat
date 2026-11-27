@@ -9,6 +9,7 @@ import ApplicationsSection from './components/ApplicationsSection';
 import VolumeSection from './components/VolumeSection';
 import QuoteSection from './components/QuoteSection';
 import Footer from './components/Footer';
+import { isPortraitViewport } from './webgl/grainBed';
 
 const MemoNavbar = React.memo(Navbar);
 const MemoScrollStory = React.memo(ScrollStory);
@@ -23,6 +24,7 @@ export default function App() {
   const [sackCount, setSackCount] = useState(4);
   const [navTheme, setNavTheme] = useState('light');
   const curtainDarkRef = useRef(false);
+  const heroChromeRef = useRef({ curtainDark: false, cleanWaterBase: false, isPortrait: false });
 
   const shouldSkipIntro = () =>
     typeof window !== 'undefined' &&
@@ -140,17 +142,20 @@ export default function App() {
       if (cancelled) return;
       if (start === null) start = now;
       const elapsedSec = (now - start) / 1000;
+      const portraitIntro = isPortraitViewport();
+      const durationSec = portraitIntro ? 1.2 : 1.5;
+      const uiDelaySec = portraitIntro ? 0.96 : 0.45;
 
-      // Water already amber+blue from frame 1; grains drop from top border over ~1.5s; UI enters mid-fall
-      const bedSettle = Math.min(1, Math.max(0, elapsedSec / 1.5));
+      // Water already visible from frame 1; grains drop from top border; in portrait UI enters after grains pass text zone
+      const bedSettle = Math.min(1, Math.max(0, elapsedSec / durationSec));
 
       introRef.current = { bedSettle, waterReveal: 1 };
 
-      if (elapsedSec >= 0.45) {
+      if (elapsedSec >= uiDelaySec) {
         setUiRevealed(true);
       }
 
-      if (elapsedSec >= 1.52) {
+      if (elapsedSec >= durationSec + 0.02) {
         completeIntro();
         return;
       }
@@ -185,6 +190,48 @@ export default function App() {
     }
 
     setNavTheme((prev) => (prev === detected ? prev : detected));
+
+    // iOS 26 Safari uses html/body background-color for top & bottom bar tinting; scoped to portrait / <1024px
+    const isSmallOrPortrait =
+      isPortraitViewport() || (typeof window !== 'undefined' && window.innerWidth < 1024);
+    if (isSmallOrPortrait) {
+      const vh = window.innerHeight || 800;
+      const chromeProbeY = Math.round(vh * 0.72);
+      let bg = '#F4F7F8';
+      const orderedSecs = document.querySelectorAll(
+        '#topo, #sobre, .qm-section--purpose, #linhas, #aplicacoes, #volume, #orcamento, .qm-footer'
+      );
+      let hit = null;
+      for (const sec of orderedSecs) {
+        const rect = sec.getBoundingClientRect();
+        if (rect.top <= chromeProbeY && rect.bottom > chromeProbeY) {
+          hit = sec;
+        }
+      }
+      if (!hit || hit.id === 'topo') {
+        const { curtainDark, cleanWaterBase } = heroChromeRef.current;
+        if (curtainDark) bg = '#14181B';
+        else if (cleanWaterBase) bg = '#4FB0D0';
+        else bg = '#D99A3E';
+      } else if (
+        hit.id === 'sobre' ||
+        hit.classList.contains('qm-section--purpose') ||
+        hit.classList.contains('qm-footer')
+      ) {
+        bg = '#14181B';
+      } else if (hit.id === 'aplicacoes') {
+        bg = '#0E3440';
+      } else {
+        bg = '#F4F7F8';
+      }
+      if (document.documentElement.style.backgroundColor !== bg) {
+        document.documentElement.style.backgroundColor = bg;
+        document.body.style.backgroundColor = bg;
+      }
+    } else if (document.documentElement.style.backgroundColor) {
+      document.documentElement.style.backgroundColor = '';
+      document.body.style.backgroundColor = '';
+    }
   }, []);
 
   const handleCurtainDarkChange = useCallback(
@@ -195,14 +242,24 @@ export default function App() {
     [updateNavThemeFromViewport]
   );
 
+  const handleHeroChromeChange = useCallback(
+    (state) => {
+      heroChromeRef.current = state;
+      updateNavThemeFromViewport();
+    },
+    [updateNavThemeFromViewport]
+  );
+
   useEffect(() => {
     updateNavThemeFromViewport();
     window.addEventListener('scroll', updateNavThemeFromViewport, { passive: true });
     window.addEventListener('resize', updateNavThemeFromViewport, { passive: true });
+    window.addEventListener('orientationchange', updateNavThemeFromViewport, { passive: true });
     window.addEventListener('hashchange', updateNavThemeFromViewport, { passive: true });
     return () => {
       window.removeEventListener('scroll', updateNavThemeFromViewport);
       window.removeEventListener('resize', updateNavThemeFromViewport);
+      window.removeEventListener('orientationchange', updateNavThemeFromViewport);
       window.removeEventListener('hashchange', updateNavThemeFromViewport);
     };
   }, [updateNavThemeFromViewport]);
@@ -219,6 +276,7 @@ export default function App() {
           introRef={introRef}
           uiRevealed={uiRevealed}
           onCurtainDarkChange={handleCurtainDarkChange}
+          onHeroChromeChange={handleHeroChromeChange}
           onAtlasReady={handleAtlasReady}
         >
           <MemoHistorySection />

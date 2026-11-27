@@ -1,9 +1,15 @@
 import React, { useEffect, useRef } from 'react';
-import { buildGrainBed } from '../webgl/grainBed';
+import { buildGrainBed, PORTRAIT_MEDIA_QUERY } from '../webgl/grainBed';
 import { ImpuritySystem } from '../webgl/impuritySystem';
 import { FiltrationRenderer } from '../webgl/filtrationRenderer';
 
-export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onBedReady, onAtlasReady }) {
+export default function FiltrationCanvas({
+  cameraRef,
+  introRef,
+  collapseRef,
+  onBedReady,
+  onAtlasReady,
+}) {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const onAtlasReadyRef = useRef(onAtlasReady);
@@ -15,16 +21,20 @@ export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onB
     if (!container || !canvas) return;
 
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const portraitQuery = window.matchMedia(PORTRAIT_MEDIA_QUERY);
     let reducedMotion = motionQuery.matches;
 
     const computeDims = (width, height) => {
       const cssW = Math.max(320, Math.round(width));
       const cssH = Math.max(200, Math.round(height));
+      const isPortrait = portraitQuery.matches;
       const isMobile = cssW < 768;
-      const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
+      // Cap devicePixelRatio at 2 across mobile and desktop
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       return {
         cssW,
         cssH,
+        isPortrait,
         isMobile,
         dpr,
         pxW: Math.round(cssW * dpr),
@@ -33,16 +43,27 @@ export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onB
       };
     };
 
+    const getImpurityTargetCount = (d) => {
+      if (d.isPortrait) {
+        return d.cssW < 600 ? 110 : 180;
+      }
+      return d.isMobile ? 150 : 380;
+    };
+
     const initialRect = container.getBoundingClientRect();
     let dims = computeDims(initialRect.width, initialRect.height);
     canvas.width = dims.pxW;
     canvas.height = dims.pxH;
 
-    let bed = buildGrainBed(dims.aspect, dims.isMobile);
+    let bed = buildGrainBed(dims.aspect, dims.isMobile, undefined, {
+      isPortrait: dims.isPortrait,
+      viewportH: dims.cssH,
+      viewportW: dims.cssW,
+    });
     if (onBedReady) onBedReady(bed);
 
     const startIntro = !reducedMotion && (introRef?.current?.bedSettle ?? 1) < 0.999;
-    let impurities = new ImpuritySystem(bed, dims.isMobile ? 150 : 380, {
+    let impurities = new ImpuritySystem(bed, getImpurityTargetCount(dims), {
       startUnfiltered: startIntro,
     });
     if (!startIntro) {
@@ -60,7 +81,7 @@ export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onB
     let lastTime = performance.now();
     let elapsedSim = 0;
 
-    // Smooth camera damping for Seasats-style tactile feel
+    // Smooth camera damping for tactile scroll response
     const currentCam = { x: 0.5, y: 0.5, zoom: 1.0 };
 
     const getTargetCam = () => cameraRef?.current || { x: 0.5, y: 0.5, zoom: 1.0 };
@@ -110,7 +131,7 @@ export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onB
         drawSingleFrame();
         return;
       }
-      if (isVisible && isTabActive && rafId === null) {
+      if (rafId === null && isVisible && isTabActive) {
         lastTime = performance.now();
         rafId = window.requestAnimationFrame(tick);
       }
@@ -126,27 +147,50 @@ export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onB
     drawSingleFrame();
     ensureLoop();
 
-    // Observe ONLY container contentRect; update canvas internal buffer only when pixel size changes
-    const resizeObserver = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (!entry) return;
-      const { width, height } = entry.contentRect;
+    const applyResize = (width, height, forceRebuild = false) => {
       const next = computeDims(width, height);
+      const orientationFlipped = next.isPortrait !== dims.isPortrait;
 
-      if (next.pxW === canvas.width && next.pxH === canvas.height) return;
+      // Ignore minor Safari URL-bar height changes in portrait so the charcoal bed never resizes mid-scroll
+      if (
+        !forceRebuild &&
+        !orientationFlipped &&
+        next.isPortrait &&
+        Math.abs(next.cssW - dims.cssW) < 4 &&
+        Math.abs(next.cssH - dims.cssH) < 160
+      ) {
+        return;
+      }
+
+      if (!forceRebuild && !orientationFlipped && next.pxW === canvas.width && next.pxH === canvas.height) {
+        return;
+      }
 
       const aspectChanged =
-        Math.abs(next.aspect - dims.aspect) > 0.14 || next.isMobile !== dims.isMobile;
+        orientationFlipped ||
+        Math.abs(next.aspect - dims.aspect) > 0.14 ||
+        next.isMobile !== dims.isMobile;
       dims = next;
       canvas.width = next.pxW;
       canvas.height = next.pxH;
       renderer.syncViewport();
 
-      if (aspectChanged) {
-        bed = buildGrainBed(next.aspect, next.isMobile);
+      if (orientationFlipped) {
+        const t = getTargetCam();
+        currentCam.x = t.x ?? 0.5;
+        currentCam.y = t.y ?? 0.5;
+        currentCam.zoom = t.zoom ?? 1.0;
+      }
+
+      if (forceRebuild || aspectChanged) {
+        bed = buildGrainBed(next.aspect, next.isMobile, undefined, {
+          isPortrait: next.isPortrait,
+          viewportH: next.cssH,
+          viewportW: next.cssW,
+        });
         if (onBedReady) onBedReady(bed);
         const isSettled = reducedMotion || getIntroState().bedSettle >= 0.999;
-        const targetCount = next.isMobile ? 150 : 380;
+        const targetCount = getImpurityTargetCount(next);
         if (targetCount !== impurities.count) {
           impurities = new ImpuritySystem(bed, targetCount, { startUnfiltered: !isSettled });
           if (isSettled) impurities.prewarm(320);
@@ -157,8 +201,21 @@ export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onB
         renderer.uploadBedData(bed);
       }
       drawSingleFrame();
+    };
+
+    const resizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      applyResize(entry.contentRect.width, entry.contentRect.height);
     });
     resizeObserver.observe(container);
+
+    const onOrientationOrMediaChange = () => {
+      const rect = container.getBoundingClientRect();
+      applyResize(rect.width, rect.height, true);
+    };
+    portraitQuery.addEventListener('change', onOrientationOrMediaChange);
+    window.addEventListener('orientationchange', onOrientationOrMediaChange);
 
     const intersectionObserver = new IntersectionObserver(
       ([entry]) => {
@@ -200,6 +257,8 @@ export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onB
     return () => {
       stopLoop();
       resizeObserver.disconnect();
+      portraitQuery.removeEventListener('change', onOrientationOrMediaChange);
+      window.removeEventListener('orientationchange', onOrientationOrMediaChange);
       intersectionObserver.disconnect();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       motionQuery.removeEventListener('change', onMotionChange);
