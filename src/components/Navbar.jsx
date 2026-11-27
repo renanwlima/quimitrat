@@ -4,6 +4,8 @@ import { PORTRAIT_MEDIA_QUERY } from '../webgl/grainBed';
 
 export default function Navbar({ visible = true, theme = 'light' }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuRendered, setMenuRendered] = useState(false);
+  const [menuActive, setMenuActive] = useState(false);
   const wrapperRef = useRef(null);
   const lastScrollY = useRef(0);
   const mobileAnchorY = useRef(0);
@@ -134,77 +136,140 @@ export default function Navbar({ visible = true, theme = 'light' }) {
     };
   }, [menuOpen]);
 
+  useEffect(() => {
+    let rafOne = 0;
+    let rafTwo = 0;
+    let unmountTimer = 0;
+
+    if (menuOpen) {
+      setMenuRendered(true);
+      rafOne = window.requestAnimationFrame(() => {
+        rafTwo = window.requestAnimationFrame(() => {
+          setMenuActive(true);
+        });
+      });
+    } else {
+      setMenuActive(false);
+      unmountTimer = window.setTimeout(() => {
+        setMenuRendered(false);
+      }, 240);
+    }
+
+    return () => {
+      if (rafOne) window.cancelAnimationFrame(rafOne);
+      if (rafTwo) window.cancelAnimationFrame(rafTwo);
+      if (unmountTimer) window.clearTimeout(unmountTimer);
+    };
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+
+    const handlePointerDown = (event) => {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
+        setMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [menuOpen]);
+
   return (
-    <div
-      ref={wrapperRef}
-      className={`qm-nav-wrap ${visible ? '' : 'qm-nav-wrap--hidden'} ${
-        isDark ? 'qm-nav-wrap--dark' : ''
-      }`}
-    >
-      <header className="qm-nav-float">
-        <a href="#topo" className="qm-brand" aria-label={`${brand} — início`}>
-          <img
-            src="/logo/quimitrat-horizontal-light.png"
-            alt={brand}
-            className="qm-brand-logo qm-brand-logo--light"
-          />
-          <img
-            src="/logo/quimitrat-horizontal-dark.png"
-            alt=""
-            aria-hidden="true"
-            className="qm-brand-logo qm-brand-logo--dark"
-          />
-        </a>
-
-        <nav className="qm-nav-desktop" aria-label="Navegação principal">
-          {nav.links.map((item) => (
-            <a key={item.href} href={item.href} className="qm-nav-link">
-              {item.label}
-            </a>
-          ))}
-          <a
-            href="#orcamento"
-            className={`qm-pill-cta ${isDark ? 'qm-pill-cta--on-dark' : ''}`}
-          >
-            {nav.ctaLabel}
-          </a>
-        </nav>
-
-        <div className="qm-nav-mobile-controls">
-          <a
-            href="#orcamento"
-            className={`qm-pill-cta ${isDark ? 'qm-pill-cta--on-dark' : ''}`}
-          >
-            {nav.mobileCtaLabel}
-          </a>
-          <button
-            type="button"
-            className="qm-mobile-menu-btn"
-            aria-expanded={menuOpen}
-            aria-controls="qm-mobile-menu"
-            onClick={() => setMenuOpen((prev) => !prev)}
-          >
-            {menuOpen ? nav.menuCloseLabel : nav.menuOpenLabel}
-          </button>
-        </div>
-      </header>
-
-      {menuOpen && (
-        <nav id="qm-mobile-menu" className="qm-mobile-drawer" aria-label="Menu móvel">
-          {nav.links.map((item) => (
-            <a
-              key={item.href}
-              href={item.href}
-              onClick={() => setMenuOpen(false)}
-            >
-              {item.label}
-            </a>
-          ))}
-          <a href="#orcamento" onClick={() => setMenuOpen(false)}>
-            {nav.ctaLabel}
-          </a>
-        </nav>
+    <>
+      {menuRendered && (
+        <div
+          className={`qm-mobile-backdrop ${menuActive ? 'is-open' : ''}`}
+          aria-hidden="true"
+          onClick={() => setMenuOpen(false)}
+        />
       )}
-    </div>
+
+      <div
+        ref={wrapperRef}
+        className={`qm-nav-wrap ${visible ? '' : 'qm-nav-wrap--hidden'} ${
+          isDark ? 'qm-nav-wrap--dark' : ''
+        }`}
+      >
+        <header className="qm-nav-float">
+          <a href="#topo" className="qm-brand" aria-label={`${brand} — início`}>
+            <img
+              src="/logo/quimitrat-horizontal-light.png"
+              alt={brand}
+              className="qm-brand-logo qm-brand-logo--light"
+            />
+            <img
+              src="/logo/quimitrat-horizontal-dark.png"
+              alt=""
+              aria-hidden="true"
+              className="qm-brand-logo qm-brand-logo--dark"
+            />
+          </a>
+
+          <nav className="qm-nav-desktop" aria-label="Navegação principal">
+            {nav.links.map((item) => (
+              <a key={item.href} href={item.href} className="qm-nav-link">
+                {item.label}
+              </a>
+            ))}
+            <a
+              href="#orcamento"
+              className={`qm-pill-cta ${isDark ? 'qm-pill-cta--on-dark' : ''}`}
+            >
+              {nav.ctaLabel}
+            </a>
+          </nav>
+
+          <div className="qm-nav-mobile-controls">
+            <a
+              href="#orcamento"
+              className={`qm-pill-cta ${isDark ? 'qm-pill-cta--on-dark' : ''}`}
+            >
+              {nav.mobileCtaLabel}
+            </a>
+            <button
+              type="button"
+              className="qm-mobile-menu-btn"
+              aria-expanded={menuOpen}
+              aria-controls="qm-mobile-menu"
+              onClick={() => setMenuOpen((prev) => !prev)}
+            >
+              {menuOpen ? nav.menuCloseLabel : nav.menuOpenLabel}
+            </button>
+          </div>
+        </header>
+
+        {menuRendered && (
+          <nav
+            id="qm-mobile-menu"
+            className={`qm-mobile-drawer ${menuActive ? 'is-open' : ''}`}
+            aria-label="Menu móvel"
+          >
+            {nav.links.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                onClick={() => setMenuOpen(false)}
+              >
+                {item.label}
+              </a>
+            ))}
+            <a href="#orcamento" onClick={() => setMenuOpen(false)}>
+              {nav.ctaLabel}
+            </a>
+          </nav>
+        )}
+      </div>
+    </>
   );
 }

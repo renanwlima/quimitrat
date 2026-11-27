@@ -273,15 +273,17 @@ export default function ScrollStory({
           >
             <h1 className="qm-hero-title">{hero.title}</h1>
             <p className="qm-hero-lead">{hero.lead}</p>
-            <div className="qm-hero-cta-wrap">
-              <button
-                type="button"
-                className="qm-pill-cta"
-                onClick={scrollToQuote}
-              >
-                {hero.cta}
-              </button>
-            </div>
+            {!isPortrait && (
+              <div className="qm-hero-cta-wrap">
+                <button
+                  type="button"
+                  className="qm-pill-cta"
+                  onClick={scrollToQuote}
+                >
+                  {hero.cta}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Unboxed minimal edge labels + floating captions (desktop / landscape only) */}
