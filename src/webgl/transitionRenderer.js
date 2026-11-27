@@ -1,10 +1,9 @@
 /**
- * Quimitrat — Object-Local High-Detail WebGL Charcoal Transition Renderer
- * - Texture coordinates, fracture ridges, and normal-mapped micropores are computed in
- *   strict OBJECT-LOCAL coordinates (vLocal) so pores move, rotate, and scale locked to each grain
- * - Multi-harmonic 22..26 vertex rock silhouettes (no spiky stars, no straight flat polygons)
- * - Defined directional light + rim edge highlight + contact shadows between overlapping grains
- * - Supports both dynamic scroll transition (frameMode = false) and darkened #sobre border frame
+ * Quimitrat — Same-Scale Charcoal Accumulation Transition Renderer
+ * - Uses the exact same angular grain archetypes, radius cap (0.0138..0.0205 desktop, 0.0175..0.0255 mobile),
+ *   and matte graphite micropore material as the first-screen hero bed (never enlarged!)
+ * - New grains enter from top and sides, accumulating organically bottom-to-top on scroll
+ * - Backdrop and grains darken uniformly toward #14181B with zero horizontal seam or blank black gap
  */
 
 const TRANS_SHADOW_VERT = `
@@ -28,9 +27,11 @@ void main() {
   float cS = cos(spin);
   float sS = sin(spin);
   vec2 rotOff = vec2(aOffset.x * cS - aOffset.y * sS, aOffset.x * sS + aOffset.y * cS);
-  float driftX = (fract(aSeed * 19.7) - 0.5) * 0.06 * (1.0 - ease);
-  vec2 shShift = vec2(0.011 * aDepth / uAspect, 0.018 * aDepth);
-  vec2 pos = aCenter + vec2(rotOff.x / uAspect, rotOff.y) + vec2(driftX, -aFall * (1.0 - ease)) + shShift;
+
+  float sidePush = clamp((aCenter.x - 0.5) * 2.0, -1.0, 1.0);
+  float lateralIn = (sidePush * (0.28 + fract(aSeed * 13.7) * 0.24) + (fract(aSeed * 19.7) - 0.5) * 0.14) * (1.0 - ease);
+  vec2 shShift = vec2((0.0028 / uAspect) * (0.65 + aDepth * 0.35), 0.0042 * (0.65 + aDepth * 0.35));
+  vec2 pos = aCenter + vec2(rotOff.x / uAspect, rotOff.y) + vec2(lateralIn, -aFall * (1.0 - ease)) + shShift;
 
   vEdge = aEdge;
   vLocalP = gp;
@@ -47,9 +48,9 @@ varying float vLocalP;
 varying float vDepth;
 uniform float uProgress;
 void main() {
-  float alpha = smoothstep(1.0, 0.36, vEdge) * 0.64 * smoothstep(0.05, 0.38, vLocalP) * (0.5 + 0.5 * vDepth);
-  float settleFade = 1.0 - smoothstep(0.84, 0.99, uProgress) * 0.42;
-  gl_FragColor = vec4(0.032, 0.038, 0.044, alpha * settleFade);
+  float alpha = smoothstep(1.0, 0.44, vEdge) * 0.52 * smoothstep(0.06, 0.42, vLocalP) * (0.5 + 0.5 * vDepth);
+  float settleFade = 1.0 - smoothstep(0.65, 0.98, uProgress) * 0.55;
+  gl_FragColor = vec4(0.055, 0.065, 0.075, alpha * settleFade);
 }
 `;
 
@@ -79,8 +80,11 @@ void main() {
   float cS = cos(spin);
   float sS = sin(spin);
   vec2 rotOff = vec2(aOffset.x * cS - aOffset.y * sS, aOffset.x * sS + aOffset.y * cS);
-  float driftX = (fract(aSeed * 19.7) - 0.5) * 0.06 * (1.0 - ease);
-  vec2 pos = aCenter + vec2(rotOff.x / uAspect, rotOff.y) + vec2(driftX, -aFall * (1.0 - ease));
+
+  // Enter simultaneously from top (-Y) and both outer sides (+/-X)
+  float sidePush = clamp((aCenter.x - 0.5) * 2.0, -1.0, 1.0);
+  float lateralIn = (sidePush * (0.28 + fract(aSeed * 13.7) * 0.24) + (fract(aSeed * 19.7) - 0.5) * 0.14) * (1.0 - ease);
+  vec2 pos = aCenter + vec2(rotOff.x / uAspect, rotOff.y) + vec2(lateralIn, -aFall * (1.0 - ease));
 
   vUv = pos;
   vLocal = aLocal;
@@ -139,51 +143,50 @@ float finePore(vec2 p, float scale) {
   vec2 f = fract(q);
   float h1 = hash21(cell + 19.3);
   float h2 = hash21(cell + 83.7);
-  if (h1 < 0.36) return 0.0;
+  if (h1 < 0.40) return 0.0;
   vec2 center = vec2(0.22 + h2 * 0.56, 0.22 + fract(h1 * 9.7) * 0.56);
   vec2 dVec = f - center;
   float ang = h1 * 6.28318;
   float c = cos(ang);
   float s = sin(ang);
   vec2 rotD = vec2(dVec.x * c - dVec.y * s, dVec.x * s + dVec.y * c);
-  float d = length(rotD / vec2(0.75 + h2 * 0.46, 1.15 - h2 * 0.35));
-  float rad = 0.14 + fract(h1 * 23.1) * 0.22;
-  return smoothstep(rad, rad * 0.10, d);
+  float d = length(rotD / vec2(0.78 + h2 * 0.44, 1.15 - h2 * 0.34));
+  float rad = 0.14 + fract(h1 * 23.1) * 0.20;
+  return smoothstep(rad, rad * 0.12, d);
 }
 
 float poreField(vec2 p) {
-  float p1 = finePore(p, 2.2);
-  float p2 = finePore(p + vec2(7.1, 3.4), 4.8);
-  float p3 = finePore(p + vec2(2.3, 11.8), 9.4);
-  float p4 = finePore(p + vec2(13.7, 5.1), 16.5);
-  return clamp(p1 * 0.85 + p2 * 0.70 + p3 * 0.54 + p4 * 0.44, 0.0, 1.0);
+  float p1 = finePore(p, 85.0);
+  float p2 = finePore(p + vec2(17.1, 9.4), 185.0);
+  float p3 = finePore(p + vec2(5.3, 31.8), 340.0);
+  return clamp(p1 * 0.82 + p2 * 0.66 + p3 * 0.50, 0.0, 1.0);
 }
 
 float surfaceHeight(vec2 p, float poreVal) {
-  float macroFrac = fbm(p * 1.45);
-  float ridge = 1.0 - abs(vnoise(p * 2.4) * 2.0 - 1.0);
-  float roughGrit = fbm(p * 4.6);
-  float microGrit = vnoise(p * 11.0);
-  float rockH = macroFrac * 0.45 + ridge * 0.25 + roughGrit * 0.20 + microGrit * 0.10;
-  return rockH - poreVal * 0.78;
+  float macroFrac = fbm(p * 42.0);
+  float ridge = 1.0 - abs(vnoise(p * 68.0) * 2.0 - 1.0);
+  float roughGrit = fbm(p * 125.0);
+  float microGrit = vnoise(p * 290.0);
+  float rockH = macroFrac * 0.42 + ridge * 0.22 + roughGrit * 0.24 + microGrit * 0.12;
+  return rockH - poreVal * 0.48;
 }
 
 void main() {
   if (vLocalP <= 0.004) discard;
 
-  // Strict OBJECT-LOCAL coordinates: moves, rotates, and scales locked to this grain
-  vec2 objP = vLocal * (2.1 + fract(vSeed * 7.3) * 0.7) + vec2(vSeed * 13.7, vSeed * 29.3);
+  // Match the first-screen metric grain scale in strict object-local space (zero giant pores)
+  vec2 objP = vLocal * 0.017 + vec2(vSeed * 4.3, vSeed * 6.7);
   float r = clamp(vEdge, 0.0, 1.0);
 
   vec2 baseDir = length(vLocal) > 0.001 ? normalize(vLocal) : vec2(0.0, 0.0);
-  float dirWarp = (vnoise(objP * 1.8) - 0.5) * 0.52;
+  float dirWarp = (vnoise(objP * 38.0) - 0.5) * 0.45;
   vec2 warpedDir = vec2(
     baseDir.x * cos(dirWarp) - baseDir.y * sin(dirWarp),
     baseDir.x * sin(dirWarp) + baseDir.y * cos(dirWarp)
   );
-  vec3 domeN = normalize(vec3(warpedDir.x * r * 0.70, warpedDir.y * r * 0.70, sqrt(max(0.08, 1.0 - r * r * 0.54))));
+  vec3 domeN = normalize(vec3(warpedDir.x * r * 0.62, warpedDir.y * r * 0.62, sqrt(max(0.12, 1.0 - r * r * 0.48))));
 
-  float eps = 0.022;
+  float eps = 0.0014;
   float poreC = poreField(objP);
   float poreX = poreField(objP + vec2(eps, 0.0));
   float poreY = poreField(objP + vec2(0.0, eps));
@@ -192,57 +195,52 @@ void main() {
   float hX = surfaceHeight(objP + vec2(eps, 0.0), poreX);
   float hY = surfaceHeight(objP + vec2(0.0, eps), poreY);
 
-  float microGrit = vnoise(objP * 11.5);
-  float roughC = fbm(objP * 4.6);
+  float microGrit = vnoise(objP * 290.0);
+  float roughC = fbm(objP * 125.0);
 
-  vec3 N = normalize(domeN + vec3((hC - hX) * 5.2, (hC - hY) * 5.2, 0.0));
-  N = normalize(N + vec3((microGrit - 0.5) * 0.54, (roughC - 0.5) * 0.44, 0.0));
+  vec3 N = normalize(domeN + vec3((hC - hX) * 3.8, (hC - hY) * 3.8, 0.0));
+  N = normalize(N + vec3((microGrit - 0.5) * 0.44, (roughC - 0.5) * 0.36, 0.0));
 
-  // Rotate normal into screen light space as the grain tumbles so light remains fixed
   float cS = cos(vSpin);
   float sS = sin(vSpin);
   N.xy = vec2(N.x * cS - N.y * sS, N.x * sS + N.y * cS);
 
-  vec3 keyDir = normalize(vec3(-0.56, -0.60, 0.56));
+  vec3 keyDir = normalize(vec3(-0.48, -0.58, 0.66));
   vec3 fillDir = normalize(vec3(0.55, 0.32, 0.77));
   float diffKey = max(dot(N, keyDir), 0.0);
   float diffFill = max(dot(N, fillDir), 0.0);
 
-  // Per-grain tone variation & clear directional contrast (lit face vs shadow face)
-  float toneVar = 0.72 + fract(vSeed * 17.3) * 0.52;
-  vec3 baseDark = vec3(0.044, 0.052, 0.060);
-  vec3 midChar  = vec3(0.118, 0.132, 0.146) * toneVar;
-  vec3 highChar = vec3(0.245, 0.265, 0.285) * toneVar;
+  // Exact first-screen charcoal material palette (#14181B core)
+  float toneVar = 0.84 + fract(vSeed * 17.3) * 0.32;
+  vec3 baseDark = vec3(0.052, 0.062, 0.072);
+  vec3 midChar  = vec3(0.112, 0.125, 0.138) * toneVar;
+  vec3 highChar = vec3(0.205, 0.222, 0.240) * toneVar;
 
-  vec3 col = baseDark + midChar * (0.20 + diffKey * 0.88) + highChar * pow(diffKey, 1.55) * 0.46;
-  col += vec3(0.032, 0.038, 0.044) * diffFill * 0.30;
+  vec3 col = baseDark + midChar * (0.28 + diffKey * 0.82) + highChar * pow(diffKey, 1.7) * 0.38;
+  col += vec3(0.036, 0.042, 0.048) * diffFill * 0.35;
 
-  // Fractured edge highlight along illuminated top-left ridge
-  float edgeRim = smoothstep(0.64, 0.90, r) * (1.0 - smoothstep(0.90, 1.0, r)) * pow(diffKey, 1.15);
-  col += vec3(0.09, 0.10, 0.115) * edgeRim;
+  float edgeRim = smoothstep(0.68, 0.92, r) * (1.0 - smoothstep(0.92, 1.0, r)) * diffKey;
+  col += vec3(0.085, 0.095, 0.105) * edgeRim;
 
-  col *= mix(0.72, 1.18, roughC * 0.6 + microGrit * 0.4);
-  col *= (1.0 - poreC * 0.78);
+  col *= mix(0.76, 1.15, roughC * 0.6 + microGrit * 0.4);
+  col *= (1.0 - poreC * 0.68);
 
-  // Distant grains are smaller, darker, and softly feathered (subtle depth defocus)
-  float depthShade = mix(0.54, 1.0, vDepth);
-  float edgeAO = smoothstep(0.70, 1.0, r);
-  col *= depthShade * (1.0 - edgeAO * 0.52);
+  float depthShade = mix(0.68, 1.0, vDepth);
+  float edgeAO = smoothstep(0.72, 1.0, r);
+  col *= depthShade * (1.0 - edgeAO * 0.42);
 
-  float farSoft = 1.0 - smoothstep(0.28, 0.58, vDepth);
-  float edgeAlpha = mix(1.0, smoothstep(1.0, 0.70, r), farSoft);
-
-  // Uniform scene darkening linked to scroll progress while preserving edge highlights & pore texture
-  float darken = smoothstep(0.62, 0.98, uProgress);
-  col = mix(col, col * 0.42 + vec3(0.032, 0.038, 0.044), darken);
-  col += vec3(0.055, 0.065, 0.075) * edgeRim * darken;
-
-  // Smooth bottom seam blend strictly where PurposeSection (#14181B) joins beneath
+  // Darken accumulated grains smoothly into discreet texture behind "Nossa história" (#14181B)
   vec3 targetGraphite = vec3(0.078, 0.094, 0.106);
-  float bottomMeet = smoothstep(0.86, 1.0, vUv.y) * smoothstep(0.86, 1.0, uProgress);
+  float darken = smoothstep(0.45, 0.96, uProgress);
+  col = mix(col, targetGraphite * 0.62 + col * 0.42, darken);
+  col += vec3(0.032, 0.038, 0.044) * edgeRim * darken;
+
+  float bottomMeet = smoothstep(0.86, 1.0, vUv.y) * smoothstep(0.84, 1.0, uProgress);
   col = mix(col, targetGraphite, bottomMeet);
 
-  float alpha = edgeAlpha * smoothstep(0.0, 0.28, vLocalP);
+  float farSoft = 1.0 - smoothstep(0.22, 0.48, vDepth);
+  float edgeAlpha = mix(1.0, smoothstep(1.0, 0.72, r) * 0.88, farSoft);
+  float alpha = edgeAlpha * smoothstep(0.0, 0.26, vLocalP);
   gl_FragColor = vec4(col, alpha);
 }
 `;
@@ -259,57 +257,82 @@ function mulberry32(seed) {
 }
 
 /**
- * Multi-harmonic rock grain with 22..26 subdivided vertices (no star spikes, no flat straight edges).
+ * Exact compact angular granule matching grainBed.js first-screen archetypes and sizes.
  */
-function createSubdividedRockGrain(cx, cy, radiusY, rot, rng, seed, delay, fall) {
-  const numVerts = 22 + Math.floor(rng() * 5); // 22..26 subdivisions
+function createTransitionGrain(cx, cy, radiusY, rot, rng, seed, delay, fall) {
+  const archetype = Math.floor(rng() * 4);
   const offsets = [];
   const locals = [];
   const cosR = Math.cos(rot);
   const sinR = Math.sin(rot);
 
-  const axisX = radiusY * (0.82 + rng() * 0.40);
-  const axisY = radiusY * (0.80 + rng() * 0.38);
-  const shear = (rng() - 0.5) * 0.26;
+  let numVerts = 9;
+  let angleJitterScale = 0.65;
+  let axisX = radiusY * (0.84 + rng() * 0.34);
+  let axisY = radiusY * (0.84 + rng() * 0.34);
+  let shear = 0.0;
 
-  // Smooth multi-harmonic silhouette parameters + two gentle cleaved rock planes
-  const p2 = rng() * Math.PI * 2;
-  const p3 = rng() * Math.PI * 2;
-  const p4 = rng() * Math.PI * 2;
-  const p5 = rng() * Math.PI * 2;
-  const a2 = 0.09 + rng() * 0.08;
-  const a3 = 0.06 + rng() * 0.07;
-  const a4 = 0.04 + rng() * 0.05;
-  const a5 = 0.02 + rng() * 0.035;
-  const cleaveAngle1 = rng() * Math.PI * 2;
-  const cleaveAngle2 = cleaveAngle1 + 1.8 + rng() * 2.0;
+  if (archetype === 0) {
+    numVerts = 9 + Math.floor(rng() * 3);
+    angleJitterScale = 0.68;
+  } else if (archetype === 1) {
+    numVerts = 7 + Math.floor(rng() * 4);
+    angleJitterScale = 0.72;
+    axisX = radiusY * (0.78 + rng() * 0.46);
+    axisY = radiusY * (0.78 + rng() * 0.46);
+    shear = (rng() - 0.5) * 0.44;
+  } else if (archetype === 2) {
+    numVerts = 9 + Math.floor(rng() * 4);
+    angleJitterScale = 0.64;
+  } else {
+    numVerts = 6 + Math.floor(rng() * 4);
+    angleJitterScale = 0.76;
+  }
+
+  const cleaveA = Math.floor(rng() * numVerts);
+  const cleaveB = (cleaveA + Math.max(2, Math.floor(numVerts * 0.45))) % numVerts;
+  const peakIdx = (cleaveA + 1) % numVerts;
+  const peakIdx2 = (cleaveB + 1) % numVerts;
+  const notchA = Math.floor(rng() * numVerts);
+  const notchB = (notchA + Math.max(3, Math.floor(numVerts * 0.5))) % numVerts;
+  const hasSecondNotch = rng() < 0.55;
 
   for (let i = 0; i < numVerts; i++) {
-    const theta = (i / numVerts) * Math.PI * 2 + (rng() - 0.5) * (0.14 / numVerts) * Math.PI;
-    let rad =
-      1.0 +
-      a2 * Math.cos(theta * 2 + p2) +
-      a3 * Math.cos(theta * 3 + p3) +
-      a4 * Math.cos(theta * 4 + p4) +
-      a5 * Math.cos(theta * 5 + p5);
+    const baseAngle = (i / numVerts) * Math.PI * 2;
+    const angleJitter = (rng() - 0.5) * ((Math.PI * angleJitterScale) / numVerts);
+    const a = baseAngle + angleJitter;
 
-    // Subtle smoothed rock cleaves (broad flat/chipped facets without sharp star points)
-    const d1 = Math.cos(theta - cleaveAngle1);
-    const d2 = Math.cos(theta - cleaveAngle2);
-    if (d1 > 0.58) rad *= 1.0 - (d1 - 0.58) * 0.38;
-    if (d2 > 0.65) rad *= 1.0 - (d2 - 0.65) * 0.34;
-    rad += (rng() - 0.5) * 0.035;
+    let rad = 0.8 + rng() * 0.34;
+    if (archetype === 0) {
+      rad = 0.82 + rng() * 0.28;
+      if (i === cleaveA || i === cleaveB) rad *= 0.68 + rng() * 0.1;
+      else if (i === peakIdx || (i === peakIdx2 && rng() < 0.65)) rad *= 1.14 + rng() * 0.11;
+    } else if (archetype === 1) {
+      rad = 0.72 + rng() * 0.52;
+    } else if (archetype === 2) {
+      rad = 0.88 + rng() * 0.26;
+      if (i === notchA || (hasSecondNotch && i === notchB)) {
+        rad = 0.6 + rng() * 0.12;
+      } else if (
+        i === (notchA + 1) % numVerts ||
+        i === (notchA + numVerts - 1) % numVerts ||
+        (hasSecondNotch && (i === (notchB + 1) % numVerts || i === (notchB + numVerts - 1) % numVerts))
+      ) {
+        rad = 1.08 + rng() * 0.14;
+      }
+    } else {
+      rad = 0.68 + rng() * 0.58;
+      if (i === cleaveA || i === (cleaveA + 1) % numVerts) rad *= 0.78;
+    }
 
-    const rawLx = Math.cos(theta) * rad * axisX;
-    const rawLy = Math.sin(theta) * rad * axisY;
+    const rawLx = Math.cos(a) * rad * axisX;
+    const rawLy = Math.sin(a) * rad * axisY;
     const lx = rawLx + rawLy * shear;
     const ly = rawLy;
-    const rx = lx * cosR - ly * sinR;
-    const ry = lx * sinR + ly * cosR;
-    offsets.push([rx, ry]);
+    offsets.push([lx * cosR - ly * sinR, lx * sinR + ly * cosR]);
 
-    const rawUx = Math.cos(theta) * rad;
-    const rawUy = Math.sin(theta) * rad;
+    const rawUx = Math.cos(a) * rad;
+    const rawUy = Math.sin(a) * rad;
     const ux = rawUx + rawUy * shear;
     const uy = rawUy;
     locals.push([ux * cosR - uy * sinR, ux * sinR + uy * cosR]);
@@ -323,23 +346,27 @@ function buildTransitionLayers(aspect) {
   const safeAsp = Math.max(aspect, 0.5);
   const isMobile = safeAsp < 0.9;
 
-  const packLayer = (cols, rows, rMin, rMax, depthVal, jitterAmt) => {
+  // Strictly match grainBed.js radius limits so no transition grain ever exceeds first-screen size
+  const rMin = isMobile ? 0.0175 : 0.0138;
+  const rMax = isMobile ? 0.0255 : 0.0205;
+
+  const packLayer = (cols, rows, depthVal, jitterAmt, sizeMul) => {
     const grains = [];
     for (let iy = 0; iy < rows; iy++) {
       for (let ix = 0; ix < cols; ix++) {
         const stagger = (iy % 2) * (0.48 / cols);
-        const cx = -0.04 + ((ix + 0.14 + rng() * 0.72) / cols + stagger) * 1.08;
-        const cy = -0.05 + ((iy + 0.14 + rng() * 0.72) / rows) * 1.14;
-        const ry = rMin + rng() * (rMax - rMin);
+        const cx = -0.04 + ((ix + 0.10 + rng() * 0.80) / cols + stagger) * 1.08;
+        const cy = -0.04 + ((iy + 0.10 + rng() * 0.80) / rows) * 1.12;
+        const ry = (rMin + rng() * (rMax - rMin)) * sizeMul;
 
-        // Organic bottom-to-top accumulation without horizontal stripes
+        // Organic bottom-to-top accumulation with jitter so no horizontal border appears
         const baseDelay = Math.max(
           0,
-          Math.min(0.45, (1.04 - cy) * 0.34 + (rng() - 0.5) * jitterAmt)
+          Math.min(0.46, (1.04 - cy) * 0.38 + (rng() - 0.5) * jitterAmt)
         );
-        const fall = 0.24 + rng() * 0.34 + (1.0 - Math.min(1, Math.max(0, cy))) * 0.18;
+        const fall = 0.22 + rng() * 0.34 + (1.0 - Math.min(1, Math.max(0, cy))) * 0.18;
         grains.push(
-          createSubdividedRockGrain(cx, cy, ry, rng() * Math.PI * 2, rng, rng(), baseDelay, fall)
+          createTransitionGrain(cx, cy, ry, rng() * Math.PI * 2, rng, rng(), baseDelay, fall)
         );
       }
     }
@@ -348,10 +375,10 @@ function buildTransitionLayers(aspect) {
     const shadows = [];
     for (const g of grains) {
       const n = g.offsets.length;
-      const apexOffX = Math.sin(g.seed * 11.3) * 0.08 * g.ry;
-      const apexOffY = Math.cos(g.seed * 7.9) * 0.08 * g.ry;
-      const apexLocX = Math.sin(g.seed * 11.3) * 0.08;
-      const apexLocY = Math.cos(g.seed * 7.9) * 0.08;
+      const apexOffX = Math.sin(g.seed * 11.3) * 0.10 * g.ry;
+      const apexOffY = Math.cos(g.seed * 7.9) * 0.10 * g.ry;
+      const apexLocX = Math.sin(g.seed * 11.3) * 0.10;
+      const apexLocY = Math.cos(g.seed * 7.9) * 0.10;
 
       for (let i = 0; i < n; i++) {
         const o0 = g.offsets[i];
@@ -367,7 +394,7 @@ function buildTransitionLayers(aspect) {
       }
 
       if (depthVal > 0.32) {
-        const sc = 1.12;
+        const sc = 1.06;
         for (let i = 0; i < n; i++) {
           const o0 = g.offsets[i];
           const o1 = g.offsets[(i + 1) % n];
@@ -388,15 +415,13 @@ function buildTransitionLayers(aspect) {
     };
   };
 
-  const colsBase = isMobile ? 7 : 12;
-  const rowsBase = isMobile ? 10 : 8;
+  // Dense multi-layer pack using first-screen grain scale (no giant grains anywhere)
+  const colsBase = isMobile ? 22 : 46;
+  const rowsBase = isMobile ? 28 : 26;
   return [
-    // Distant smaller darker layers first
-    packLayer(colsBase + 2, rowsBase + 2, 0.036, 0.056, 0.28, 0.20),
-    // Mid-depth chunky fractured bed
-    packLayer(colsBase, rowsBase, 0.062, 0.094, 0.66, 0.22),
-    // Foreground bold rocks
-    packLayer(colsBase - 2, rowsBase - 1, 0.060, 0.092, 1.0, 0.24),
+    packLayer(colsBase + 4, rowsBase + 2, 0.28, 0.22, 0.92),
+    packLayer(colsBase, rowsBase, 0.64, 0.24, 0.98),
+    packLayer(colsBase - 4, rowsBase - 2, 0.98, 0.24, 1.0),
   ];
 }
 
@@ -537,8 +562,8 @@ export class TransitionRenderer {
         this.lastH = h;
       }
 
-      // Gradual uniform crevice backing behind interlocked grains so no bright gaps show late in transition
-      const tBack = Math.max(0, Math.min(1, (p - 0.68) / 0.28));
+      // Uniform gradual backdrop darkening toward #14181B right alongside grain accumulation
+      const tBack = Math.max(0, Math.min(1, (p - 0.08) / 0.80));
       const backAlpha = tBack * tBack * (3 - 2 * tBack);
       gl.clearColor(0.078 * backAlpha, 0.094 * backAlpha, 0.106 * backAlpha, backAlpha);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -619,6 +644,13 @@ export class TransitionRenderer {
     if (!ctx || w === 0 || h === 0) return;
     ctx.clearRect(0, 0, w, h);
     if (p <= 0.002) return;
+
+    const tBack = Math.max(0, Math.min(1, (p - 0.08) / 0.80));
+    const backAlpha = tBack * tBack * (3 - 2 * tBack);
+    if (backAlpha > 0.01) {
+      ctx.fillStyle = `rgba(20, 24, 27, ${backAlpha.toFixed(3)})`;
+      ctx.fillRect(0, 0, w, h);
+    }
 
     for (const layer of this.layers) {
       for (const g of layer.grains) {
