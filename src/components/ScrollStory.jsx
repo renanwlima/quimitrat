@@ -54,14 +54,13 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
     const computeCameraFromProgress = (p) => {
       const isMobile = typeof window !== 'undefined' && window.innerWidth < 720;
 
-      // Move bed as a rigid block to the opposite half BEFORE each phrase appears, and hold steady until phrase exits
+      // Move bed as a rigid block to the opposite half BEFORE each phrase appears, starting at p = 0 (no dead zone)
       const keyframes = isMobile
         ? [
             { p: 0.0, x: 0.5, y: 0.5, zoom: 1.0 },
-            { p: 0.06, x: 0.5, y: 0.5, zoom: 1.0 },
-            { p: 0.15, x: 0.36, y: 1.04, zoom: 1.12 },
-            { p: 0.34, x: 0.38, y: 1.05, zoom: 1.18 },
-            { p: 0.52, x: 0.44, y: 1.06, zoom: 1.28 },
+            { p: 0.10, x: 0.36, y: 1.04, zoom: 1.12 },
+            { p: 0.31, x: 0.38, y: 1.05, zoom: 1.18 },
+            { p: 0.50, x: 0.44, y: 1.06, zoom: 1.28 },
             { p: 0.67, x: 0.44, y: 1.06, zoom: 1.38 },
             { p: 0.76, x: 0.66, y: 1.04, zoom: 1.12 },
             { p: 0.89, x: 0.66, y: 1.04, zoom: 1.12 },
@@ -69,10 +68,9 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
           ]
         : [
             { p: 0.0, x: 0.5, y: 0.5, zoom: 1.0 },
-            { p: 0.06, x: 0.5, y: 0.5, zoom: 1.0 },
-            { p: 0.15, x: 0.20, y: 0.5, zoom: 1.18 },
-            { p: 0.34, x: 0.20, y: 0.5, zoom: 1.24 },
-            { p: 0.52, x: 0.21, y: 0.5, zoom: 1.34 },
+            { p: 0.10, x: 0.20, y: 0.5, zoom: 1.18 },
+            { p: 0.31, x: 0.20, y: 0.5, zoom: 1.24 },
+            { p: 0.50, x: 0.21, y: 0.5, zoom: 1.34 },
             { p: 0.67, x: 0.22, y: 0.5, zoom: 1.46 },
             { p: 0.76, x: 0.80, y: 0.5, zoom: 1.18 },
             { p: 0.89, x: 0.80, y: 0.5, zoom: 1.18 },
@@ -90,7 +88,9 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
       }
 
       const span = Math.max(0.0001, k1.p - k0.p);
-      const t = smoothstep((p - k0.p) / span);
+      const rawT = clamp01((p - k0.p) / span);
+      // Immediate response on first wheel tick (non-zero initial slope from p=0)
+      const t = k0.p === 0 ? 1 - Math.pow(1 - rawT, 1.8) : smoothstep(rawT);
       cameraRef.current = {
         x: lerp(k0.x, k1.x, t),
         y: lerp(k0.y, k1.y, t),
@@ -145,16 +145,20 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
   let activeStageIdx = 0;
   if (progress >= 0.895) activeStageIdx = 5;
   else if (progress >= 0.765) activeStageIdx = 4;
-  else if (progress >= 0.525) activeStageIdx = 3;
-  else if (progress >= 0.345) activeStageIdx = 2;
-  else if (progress >= 0.155) activeStageIdx = 1;
+  else if (progress >= 0.505) activeStageIdx = 3;
+  else if (progress >= 0.315) activeStageIdx = 2;
+  else if (progress >= 0.105) activeStageIdx = 1;
 
-  // Stage opacity envelopes: appear ONLY once bed is settled on opposite half; exit BEFORE bed crosses
+  // Stage opacity envelopes: hero reacts continuously from scroll progress = 0; stages appear once bed settles
+  const heroScrollOpacity = reducedMotion ? (progress < 0.08 ? 1 : 0) : clamp01(1 - progress / 0.065);
+  const heroOpacity = uiRevealed ? heroScrollOpacity : 0;
+  const heroTranslateY = !uiRevealed ? 10 : -Math.min(1, progress / 0.065) * 24;
+
   const stageOpacities = [
-    activeStageIdx === 0 ? clamp01(1 - smoothstep((progress - 0.05) / 0.04)) : 0,
-    reducedMotion ? 0 : stageEnvelope(progress, 0.16, 0.33),
-    reducedMotion ? 0 : stageEnvelope(progress, 0.35, 0.51),
-    reducedMotion ? 0 : stageEnvelope(progress, 0.53, 0.67),
+    heroOpacity,
+    reducedMotion ? 0 : stageEnvelope(progress, 0.11, 0.30),
+    reducedMotion ? 0 : stageEnvelope(progress, 0.32, 0.49),
+    reducedMotion ? 0 : stageEnvelope(progress, 0.51, 0.67),
     reducedMotion ? 0 : stageEnvelope(progress, 0.77, 0.88),
     reducedMotion
       ? 0
@@ -163,15 +167,12 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
 
   const stageVerticalShift = (idx) => {
     if (idx < 1 || idx > 5) return 0;
-    const startMap = { 1: 0.16, 2: 0.35, 3: 0.53, 4: 0.77, 5: 0.90 };
-    const endMap = { 1: 0.33, 2: 0.51, 3: 0.67, 4: 0.88, 5: 1.00 };
+    const startMap = { 1: 0.11, 2: 0.32, 3: 0.51, 4: 0.77, 5: 0.90 };
+    const endMap = { 1: 0.30, 2: 0.49, 3: 0.67, 4: 0.88, 5: 1.00 };
     const local = clamp01((progress - startMap[idx]) / Math.max(0.01, endMap[idx] - startMap[idx]));
     const enter = smoothstep(local / 0.11);
     return (1 - enter) * 14;
   };
-
-  const isHeroVisible = activeStageIdx === 0;
-  const heroShown = isHeroVisible && uiRevealed;
 
   return (
     <div ref={trackRef} className="qm-story-track" id="topo" data-nav-theme="light">
@@ -195,9 +196,10 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
           <div
             className="qm-hero-float"
             style={{
-              opacity: heroShown ? 1 : 0,
-              transform: heroShown ? 'translateY(0)' : 'translateY(10px)',
-              pointerEvents: heroShown ? 'auto' : 'none',
+              opacity: heroOpacity,
+              transform: `translateY(${heroTranslateY.toFixed(1)}px)`,
+              pointerEvents: heroOpacity > 0.35 ? 'auto' : 'none',
+              transition: progress > 0.002 ? 'none' : undefined,
             }}
           >
             <h1 className="qm-hero-title">{hero.title}</h1>
@@ -214,7 +216,13 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
           </div>
 
           {/* Unboxed minimal edge labels visible in opening overview */}
-          <div className="qm-flow-labels" style={{ opacity: heroShown ? 1 : 0 }}>
+          <div
+            className="qm-flow-labels"
+            style={{
+              opacity: heroOpacity,
+              transition: progress > 0.002 ? 'none' : undefined,
+            }}
+          >
             <span className="qm-flow-word">{hero.flowLabels.left}</span>
             <span className="qm-flow-word">{hero.flowLabels.right}</span>
           </div>
