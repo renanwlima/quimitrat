@@ -797,8 +797,6 @@ button {
   max-height: calc(100% - 24px);
   object-fit: contain;
   object-position: bottom center;
-  mix-blend-mode: multiply;
-  filter: brightness(1.04) contrast(1.06);
   opacity: 0;
   transform: translate(-50%, 0);
   transition: opacity 180ms ease;
@@ -1223,7 +1221,6 @@ button {
     height: clamp(240px, 58vw, 380px);
     max-width: min(100%, 580px);
     margin: 0 auto;
-    overflow: hidden;
   }
 
   .qm-sacks-grid {

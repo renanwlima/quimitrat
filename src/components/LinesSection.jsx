@@ -3,19 +3,19 @@ import { CONTENT } from '../content';
 
 const LINE_PHOTOS = {
   granulado: {
-    src: '/imagens/granulado-1600.jpg',
+    src: '/imagens/granulado-1600.png',
     width: 1600,
     height: 984,
     alt: 'Carvão ativado granulado',
   },
   po: {
-    src: '/imagens/po.webp',
+    src: '/imagens/po.png',
     width: 600,
     height: 359,
     alt: 'Carvão ativado em pó',
   },
   pellet: {
-    src: '/imagens/pellet.jpg',
+    src: '/imagens/pellet.png',
     width: 700,
     height: 420,
     alt: 'Carvão ativado em pellet',
