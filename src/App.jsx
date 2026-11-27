@@ -194,28 +194,27 @@ export default function App() {
 
     setNavTheme((prev) => (prev === detected ? prev : detected));
 
-    // iOS 26 Safari uses html/body background-color for top & bottom bar tinting; scoped to portrait / <1024px
+    // iOS 26 Safari uses html/body background-color for top & bottom bar tinting; probe top bar in portrait/<1024px
     const isSmallOrPortrait =
       isPortraitViewport() || (typeof window !== 'undefined' && window.innerWidth < 1024);
     if (isSmallOrPortrait) {
-      const vh = window.innerHeight || 800;
-      const chromeProbeY = Math.round(vh * 0.72);
+      const topProbeY = 20;
       let bg = '#F4F7F8';
       const orderedSecs = document.querySelectorAll(
-        '#topo, #sobre, .qm-section--purpose, #linhas, #aplicacoes, #volume, #orcamento, .qm-footer'
+        '.qm-sticky-stage, #processo, #sobre, .qm-section--purpose, #linhas, #aplicacoes, #volume, #orcamento, .qm-footer'
       );
       let hit = null;
       for (const sec of orderedSecs) {
         const rect = sec.getBoundingClientRect();
-        if (rect.top <= chromeProbeY && rect.bottom > chromeProbeY) {
+        if (rect.top <= topProbeY && rect.bottom > topProbeY) {
           hit = sec;
         }
       }
-      if (!hit || hit.id === 'topo') {
+      if (!hit || hit.classList.contains('qm-sticky-stage')) {
         const { curtainDark } = heroChromeRef.current;
-        // Top Safari address bar always borders the amber upper zone until the dark collapse curtain closes
         bg = curtainDark ? '#14181B' : '#D99A3E';
       } else if (
+        hit.id === 'processo' ||
         hit.id === 'sobre' ||
         hit.classList.contains('qm-section--purpose') ||
         hit.classList.contains('qm-footer')

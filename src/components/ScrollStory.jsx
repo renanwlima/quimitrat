@@ -38,14 +38,12 @@ export default function ScrollStory({
   const cameraRef = useRef({ x: 0.5, y: 0.5, zoom: 1.0 });
   const curtainProgressRef = useRef(0);
   const lastCurtainDarkRef = useRef(false);
-  const lastCleanBaseRef = useRef(false);
   const lastRawPRef = useRef(-1);
   const lastStoryPRef = useRef(-1);
   const { hero } = CONTENT;
 
   const [rawProgress, setRawProgress] = useState(0);
   const [progress, setProgress] = useState(0);
-  const [isCurtainDark, setIsCurtainDark] = useState(false);
   const [isPortrait, setIsPortrait] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia(PORTRAIT_MEDIA_QUERY).matches : false
   );
@@ -76,48 +74,35 @@ export default function ScrollStory({
     };
   }, []);
 
-  // Natural non-hijacked scroll listener driving rigid camera framing + final grain transition
+  // Desktop & landscape >= 1024px keep rigid camera framing + grain collapse; portrait uses natural page scroll
   useEffect(() => {
     const portraitQuery = window.matchMedia(PORTRAIT_MEDIA_QUERY);
 
-    const computeCameraFromProgress = (p, portraitNow) => {
+    const computeCameraFromProgress = (p) => {
       const isNarrowLandscape =
-        !portraitNow && typeof window !== 'undefined' && window.innerWidth < 720;
+        typeof window !== 'undefined' && window.innerWidth < 720;
 
-      // Portrait (mobile/tablet upright <= 1100px): bed centered at 70% initially, drops to 75% (amber captions),
-      // rises rigidly to 30% (clean blue captions + CTA) without crossing behind visible text
-      const keyframes = portraitNow
+      const keyframes = isNarrowLandscape
         ? [
-            { p: 0.0, x: 0.5, y: 0.50, zoom: 1.0 },
-            { p: 0.10, x: 0.5, y: 0.45, zoom: 1.0 },
-            { p: 0.31, x: 0.5, y: 0.45, zoom: 1.0 },
-            { p: 0.50, x: 0.5, y: 0.45, zoom: 1.0 },
-            { p: 0.67, x: 0.5, y: 0.45, zoom: 1.0 },
-            { p: 0.76, x: 0.5, y: 0.96, zoom: 1.0 },
-            { p: 0.89, x: 0.5, y: 0.96, zoom: 1.0 },
-            { p: 1.0, x: 0.5, y: 0.96, zoom: 1.0 },
+            { p: 0.0, x: 0.5, y: 0.5, zoom: 1.0 },
+            { p: 0.10, x: 0.36, y: 1.04, zoom: 1.12 },
+            { p: 0.31, x: 0.38, y: 1.05, zoom: 1.18 },
+            { p: 0.50, x: 0.44, y: 1.06, zoom: 1.28 },
+            { p: 0.67, x: 0.44, y: 1.06, zoom: 1.38 },
+            { p: 0.76, x: 0.66, y: 1.04, zoom: 1.12 },
+            { p: 0.89, x: 0.66, y: 1.04, zoom: 1.12 },
+            { p: 1.0, x: 0.66, y: 1.04, zoom: 1.10 },
           ]
-        : isNarrowLandscape
-          ? [
-              { p: 0.0, x: 0.5, y: 0.5, zoom: 1.0 },
-              { p: 0.10, x: 0.36, y: 1.04, zoom: 1.12 },
-              { p: 0.31, x: 0.38, y: 1.05, zoom: 1.18 },
-              { p: 0.50, x: 0.44, y: 1.06, zoom: 1.28 },
-              { p: 0.67, x: 0.44, y: 1.06, zoom: 1.38 },
-              { p: 0.76, x: 0.66, y: 1.04, zoom: 1.12 },
-              { p: 0.89, x: 0.66, y: 1.04, zoom: 1.12 },
-              { p: 1.0, x: 0.66, y: 1.04, zoom: 1.10 },
-            ]
-          : [
-              { p: 0.0, x: 0.5, y: 0.5, zoom: 1.0 },
-              { p: 0.10, x: 0.20, y: 0.5, zoom: 1.18 },
-              { p: 0.31, x: 0.20, y: 0.5, zoom: 1.24 },
-              { p: 0.50, x: 0.21, y: 0.5, zoom: 1.34 },
-              { p: 0.67, x: 0.22, y: 0.5, zoom: 1.46 },
-              { p: 0.76, x: 0.80, y: 0.5, zoom: 1.18 },
-              { p: 0.89, x: 0.80, y: 0.5, zoom: 1.18 },
-              { p: 1.0, x: 0.80, y: 0.5, zoom: 1.12 },
-            ];
+        : [
+            { p: 0.0, x: 0.5, y: 0.5, zoom: 1.0 },
+            { p: 0.10, x: 0.20, y: 0.5, zoom: 1.18 },
+            { p: 0.31, x: 0.20, y: 0.5, zoom: 1.24 },
+            { p: 0.50, x: 0.21, y: 0.5, zoom: 1.34 },
+            { p: 0.67, x: 0.22, y: 0.5, zoom: 1.46 },
+            { p: 0.76, x: 0.80, y: 0.5, zoom: 1.18 },
+            { p: 0.89, x: 0.80, y: 0.5, zoom: 1.18 },
+            { p: 1.0, x: 0.80, y: 0.5, zoom: 1.12 },
+          ];
 
       let k0 = keyframes[0];
       let k1 = keyframes[keyframes.length - 1];
@@ -140,13 +125,30 @@ export default function ScrollStory({
     };
 
     const updateFromScroll = () => {
+      const portraitNow = portraitQuery.matches;
+      if (portraitNow) {
+        cameraRef.current = { x: 0.5, y: 0.5, zoom: 1.0 };
+        curtainProgressRef.current = 0;
+        if (lastCurtainDarkRef.current) {
+          lastCurtainDarkRef.current = false;
+          if (onCurtainDarkChange) onCurtainDarkChange(false);
+        }
+        if (onHeroChromeChange) {
+          onHeroChromeChange({
+            curtainDark: false,
+            cleanWaterBase: false,
+            isPortrait: true,
+          });
+        }
+        return;
+      }
+
       const el = trackRef.current;
       const spacer = spacerRef.current;
       if (!el || !spacer) return;
       const rect = el.getBoundingClientRect();
       const scrollable = Math.max(1, spacer.offsetHeight);
       const rawP = clamp01(-rect.top / scrollable);
-      const portraitNow = portraitQuery.matches;
 
       // 0..0.80 preserves the 5-stage scroll story; 0.80..1.0 (~96svh <= 1 viewport) drops grains into #sobre
       const storyP = clamp01(rawP / 0.8);
@@ -156,19 +158,14 @@ export default function ScrollStory({
       const curtainDark = curtainP > 0.55;
       if (curtainDark !== lastCurtainDarkRef.current) {
         lastCurtainDarkRef.current = curtainDark;
-        setIsCurtainDark(curtainDark);
         if (onCurtainDarkChange) onCurtainDarkChange(curtainDark);
       }
 
-      const cleanWaterBase = portraitNow && storyP >= 0.71 && !curtainDark;
-      if (cleanWaterBase !== lastCleanBaseRef.current || curtainDark !== lastCurtainDarkRef.current) {
-        lastCleanBaseRef.current = cleanWaterBase;
-      }
       if (onHeroChromeChange) {
         onHeroChromeChange({
           curtainDark,
-          cleanWaterBase,
-          isPortrait: portraitNow,
+          cleanWaterBase: false,
+          isPortrait: false,
         });
       }
 
@@ -183,7 +180,7 @@ export default function ScrollStory({
         setRawProgress(rawP);
         setProgress(storyP);
       }
-      computeCameraFromProgress(storyP, portraitNow);
+      computeCameraFromProgress(storyP);
     };
 
     updateFromScroll();
@@ -209,20 +206,13 @@ export default function ScrollStory({
     }
   };
 
-  // Determine active stage for clean single-sentence captions
-  let activeStageIdx = 0;
-  if (progress >= 0.895) activeStageIdx = 5;
-  else if (progress >= 0.765) activeStageIdx = 4;
-  else if (progress >= 0.505) activeStageIdx = 3;
-  else if (progress >= 0.315) activeStageIdx = 2;
-  else if (progress >= 0.105) activeStageIdx = 1;
-
-  // Stage opacity envelopes: hero reacts continuously from scroll progress = 0; stages appear once bed settles
+  // Desktop scroll caption envelopes
   const heroScrollOpacity = reducedMotion ? (progress < 0.08 ? 1 : 0) : clamp01(1 - progress / 0.065);
-  const heroOpacity = uiRevealed ? heroScrollOpacity : 0;
-  const heroTranslateY = !uiRevealed
-    ? 10
-    : -Math.min(1, progress / 0.065) * (isPortrait ? 6 : 24);
+  const desktopHeroOpacity = uiRevealed ? heroScrollOpacity : 0;
+  const desktopHeroTranslateY = !uiRevealed ? 10 : -Math.min(1, progress / 0.065) * 24;
+
+  const heroOpacity = isPortrait ? (uiRevealed ? 1 : 0) : desktopHeroOpacity;
+  const heroTranslateY = isPortrait ? (uiRevealed ? 0 : 10) : desktopHeroTranslateY;
 
   const stageOpacities = [
     heroOpacity,
@@ -248,17 +238,20 @@ export default function ScrollStory({
     <div
       ref={trackRef}
       className={`qm-story-track${isPortrait ? ' qm-story-track--portrait' : ''}`}
-      style={isPortrait ? { backgroundColor: isCurtainDark ? '#14181B' : '#D99A3E' } : undefined}
       id="topo"
-      data-nav-theme="light"
+      data-nav-theme={isPortrait ? undefined : 'light'}
     >
-      {/* Anchor markers along natural scroll distance (scaled to 480svh spacer) */}
-      <span id="historia-entrada" style={{ position: 'absolute', top: '96svh' }} aria-hidden="true" />
-      <span id="historia-leito" style={{ position: 'absolute', top: '192svh' }} aria-hidden="true" />
-      <span id="historia-poros" style={{ position: 'absolute', top: '288svh' }} aria-hidden="true" />
-      <span id="historia-saida" style={{ position: 'absolute', top: '384svh' }} aria-hidden="true" />
+      {/* Anchor markers (desktop scroll story) */}
+      {!isPortrait && (
+        <>
+          <span id="historia-entrada" style={{ position: 'absolute', top: '96svh' }} aria-hidden="true" />
+          <span id="historia-leito" style={{ position: 'absolute', top: '192svh' }} aria-hidden="true" />
+          <span id="historia-poros" style={{ position: 'absolute', top: '288svh' }} aria-hidden="true" />
+          <span id="historia-saida" style={{ position: 'absolute', top: '384svh' }} aria-hidden="true" />
+        </>
+      )}
 
-      <div className="qm-sticky-stage">
+      <div className="qm-sticky-stage" data-nav-theme={isPortrait ? 'light' : undefined}>
         <FiltrationCanvas
           cameraRef={cameraRef}
           introRef={introRef}
@@ -268,14 +261,14 @@ export default function ScrollStory({
         />
 
         <div className="qm-overlay-layer">
-          {/* Stage 0: Opening Hero */}
+          {/* Opening Hero */}
           <div
             className="qm-hero-float"
             style={{
               opacity: heroOpacity,
               transform: `translateY(${heroTranslateY.toFixed(1)}px)`,
               pointerEvents: heroOpacity > 0.35 ? 'auto' : 'none',
-              transition: progress > 0.002 ? 'none' : undefined,
+              transition: !isPortrait && progress > 0.002 ? 'none' : undefined,
             }}
           >
             <h1 className="qm-hero-title">{hero.title}</h1>
@@ -291,72 +284,100 @@ export default function ScrollStory({
             </div>
           </div>
 
-          {/* Unboxed minimal edge labels visible in opening overview (desktop/landscape only) */}
+          {/* Unboxed minimal edge labels + floating captions (desktop / landscape only) */}
           {!isPortrait && (
-            <div
-              className="qm-flow-labels"
-              style={{
-                opacity: heroOpacity,
-                transition: progress > 0.002 ? 'none' : undefined,
-              }}
-            >
-              <span className="qm-flow-word">{hero.flowLabels.left}</span>
-              <span className="qm-flow-word">{hero.flowLabels.right}</span>
-            </div>
+            <>
+              <div
+                className="qm-flow-labels"
+                style={{
+                  opacity: heroOpacity,
+                  transition: progress > 0.002 ? 'none' : undefined,
+                }}
+              >
+                <span className="qm-flow-word">{hero.flowLabels.left}</span>
+                <span className="qm-flow-word">{hero.flowLabels.right}</span>
+              </div>
+
+              {[1, 2, 3].map((idx) => (
+                <div
+                  key={idx}
+                  className="qm-story-caption-wrap"
+                  style={{
+                    opacity: stageOpacities[idx],
+                    marginTop: `${stageVerticalShift(idx).toFixed(1)}px`,
+                    pointerEvents: stageOpacities[idx] > 0.25 ? 'auto' : 'none',
+                  }}
+                >
+                  <p className="qm-story-sentence">{hero.stages[idx - 1]}</p>
+                </div>
+              ))}
+
+              <div
+                className="qm-story-caption-wrap qm-story-caption-wrap--right"
+                style={{
+                  opacity: stageOpacities[4],
+                  marginTop: `${stageVerticalShift(4).toFixed(1)}px`,
+                  pointerEvents: stageOpacities[4] > 0.25 ? 'auto' : 'none',
+                }}
+              >
+                <p className="qm-story-sentence">{hero.stages[3]}</p>
+              </div>
+
+              <div
+                className="qm-story-caption-wrap qm-story-caption-wrap--right"
+                style={{
+                  opacity: stageOpacities[5],
+                  marginTop: `${stageVerticalShift(5).toFixed(1)}px`,
+                  pointerEvents: stageOpacities[5] > 0.35 ? 'auto' : 'none',
+                }}
+              >
+                <p className="qm-story-sentence" style={{ marginBottom: '22px' }}>
+                  {hero.stages[4]}
+                </p>
+                <button
+                  type="button"
+                  className="qm-pill-cta"
+                  onClick={scrollToQuote}
+                >
+                  {hero.cta}
+                </button>
+              </div>
+            </>
           )}
-
-          {/* Stages 1–3 */}
-          {[1, 2, 3].map((idx) => (
-            <div
-              key={idx}
-              className="qm-story-caption-wrap"
-              style={{
-                opacity: stageOpacities[idx],
-                marginTop: `${stageVerticalShift(idx).toFixed(1)}px`,
-                pointerEvents: stageOpacities[idx] > 0.25 ? 'auto' : 'none',
-              }}
-            >
-              <p className="qm-story-sentence">{hero.stages[idx - 1]}</p>
-            </div>
-          ))}
-
-          {/* Stage 4 */}
-          <div
-            className="qm-story-caption-wrap qm-story-caption-wrap--right"
-            style={{
-              opacity: stageOpacities[4],
-              marginTop: `${stageVerticalShift(4).toFixed(1)}px`,
-              pointerEvents: stageOpacities[4] > 0.25 ? 'auto' : 'none',
-            }}
-          >
-            <p className="qm-story-sentence">{hero.stages[3]}</p>
-          </div>
-
-          {/* Stage 5 */}
-          <div
-            className="qm-story-caption-wrap qm-story-caption-wrap--right"
-            style={{
-              opacity: stageOpacities[5],
-              marginTop: `${stageVerticalShift(5).toFixed(1)}px`,
-              pointerEvents: stageOpacities[5] > 0.35 ? 'auto' : 'none',
-            }}
-          >
-            <p className="qm-story-sentence" style={{ marginBottom: '22px' }}>
-              {hero.stages[4]}
-            </p>
-            <button
-              type="button"
-              className="qm-pill-cta"
-              onClick={scrollToQuote}
-            >
-              {hero.cta}
-            </button>
-          </div>
         </div>
       </div>
 
-      {/* Scroll distance spacer driving stages 0..5 + 1-viewport grain transition */}
-      <div ref={spacerRef} className="qm-story-spacer" aria-hidden="true" />
+      {/* Desktop scroll distance spacer (omitted on portrait so page scrolls natively) */}
+      {!isPortrait && <div ref={spacerRef} className="qm-story-spacer" aria-hidden="true" />}
+
+      {/* Portrait editorial filtration flow (replaces sticky scroll-swap on mobile/tablet upright) */}
+      {isPortrait && !reducedMotion && (
+        <section id="processo" className="qm-portrait-story" data-nav-theme="dark" aria-label="Como funciona a filtração">
+          <div className="qm-container">
+            <ol className="qm-portrait-steps">
+              {hero.stages.slice(0, 4).map((text, idx) => (
+                <li key={text} className="qm-portrait-step">
+                  <span className="qm-portrait-step-num" aria-hidden="true">
+                    {String(idx + 1).padStart(2, '0')}
+                  </span>
+                  <p className="qm-portrait-step-text">{text}</p>
+                </li>
+              ))}
+            </ol>
+
+            <div className="qm-portrait-story-cta">
+              <p className="qm-portrait-step-text">{hero.stages[4]}</p>
+              <button
+                type="button"
+                className="qm-pill-cta qm-pill-cta--on-dark"
+                onClick={scrollToQuote}
+              >
+                {hero.cta}
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Clean static sequence shown only when prefers-reduced-motion is active */}
       {reducedMotion && (
@@ -375,7 +396,7 @@ export default function ScrollStory({
         </section>
       )}
 
-      {/* HistorySection rises smoothly with transparent background over pinned dark WebGL grains */}
+      {/* HistorySection continues seamlessly over #14181B */}
       {children}
     </div>
   );
