@@ -1,9 +1,9 @@
 /**
- * Quimitrat — Atlas-Sprite WebGL Charcoal Transition Renderer
- * - Renders overlapping camera-facing instanced quads sampling /provisorio/atlas-graos-v3.png
- * - Pure photo color, fixed per-grain cell (0..18), rotation, mirror flip, scale & brightness (0.85..1.10)
- * - Soft offset drop shadow under each grain, premultiplied alpha, depth-ordered layers
- * - Enforces hard <= 90 physical pixel cap on the longest side; covers screen via dense overlapping accumulation
+ * Quimitrat — Expanding Compact Charcoal Mass Transition Renderer
+ * - Expands directly from the compact hero bed as a dense interlocking mass covering the screen
+ * - No isolated scattered grains over the blue water, no enlarged grains (<= 90 physical px cap)
+ * - 100% opaque pure-photo grains across 3 layers (0.5 / 0.75 / 1.0 ±15%) + 3px contact shadow
+ * - Once screen coverage completes, darkens uniformly into #14181B behind "Nossa história"
  */
 
 import {
@@ -29,48 +29,43 @@ precision highp float;
 attribute vec2 aCorner; // (-1..1, -1..1)
 attribute vec4 aInstA;  // x=cx, y=cy, z=ry, w=rot
 attribute vec4 aInstB;  // x=cellIdx, y=flipX, z=bright, w=seed
-attribute vec4 aInstC;  // x=delay, y=fall, z=depth, w=unused
+attribute vec4 aInstC;  // x=revealAt, y=pushDirX, z=pushDirY, w=depth
 
 uniform float uAspect;
 uniform float uProgress;
-uniform float uViewportH;
+uniform vec2 uViewport;
 uniform float uIsShadow;
 
 varying vec2 vUv;
-varying vec2 vPos;
 varying float vBright;
-varying float vAlphaGate;
 varying vec2 vClampMin;
 varying vec2 vClampMax;
-varying vec2 vCropSpan;
 
 void main() {
-  float delay = aInstC.x;
-  float fall = aInstC.y;
-  float depth = aInstC.z;
-  float seed = aInstB.w;
-
-  float gp = clamp((uProgress - delay) / max(0.25, 1.0 - delay * 0.85), 0.0, 1.0);
-  float ease = 1.0 - pow(1.0 - gp, 2.7);
-  float spin = (fract(seed * 23.1) - 0.5) * 1.15 * (1.0 - ease);
-  float rot = aInstA.w + spin;
-
-  // Enter simultaneously from top (-Y) and both outer sides (+/-X)
-  float sidePush = clamp((aInstA.x - 0.5) * 2.0, -1.0, 1.0);
-  float lateralIn = (sidePush * (0.28 + fract(seed * 13.7) * 0.24) + (fract(seed * 19.7) - 0.5) * 0.14) * (1.0 - ease);
-  vec2 center = aInstA.xy + vec2(lateralIn, -fall * (1.0 - ease));
-  if (uIsShadow > 0.5) {
-    center += vec2(0.0032 / max(uAspect, 0.5), 0.0046);
+  float revealAt = aInstC.x;
+  // Hide grains ahead of the advancing organic mass front (zero strays over blue water)
+  if (uProgress < revealAt) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
   }
 
-  // Quad sized to visible grain (~68px in 104px crop), hard-capped <= 90 physical px
+  float localT = clamp((uProgress - revealAt) / 0.14, 0.0, 1.0);
+  float ease = 1.0 - pow(1.0 - localT, 2.6);
+
+  // Tight surge forward from inside the compact mass behind the front (100% opaque, zero fade)
+  vec2 pushOff = vec2(aInstC.y, aInstC.z) * (1.0 - ease);
+  vec2 center = aInstA.xy + pushOff;
+  if (uIsShadow > 0.5) {
+    center += vec2(3.0 / max(1.0, uViewport.x), 3.0 / max(1.0, uViewport.y));
+  }
+
   float quadHalfH = aInstA.z * ${CROP_SCALE_OVER_GRAIN.toFixed(6)};
-  float maxQuadHalfWorld = (90.0 / ${MAX_VISIBLE_RATIO_IN_CROP.toFixed(6)}) / max(1.0, 2.0 * uViewportH);
+  float maxQuadHalfWorld = (90.0 / ${MAX_VISIBLE_RATIO_IN_CROP.toFixed(6)}) / max(1.0, 2.0 * uViewport.y);
   quadHalfH = min(quadHalfH, maxQuadHalfWorld);
 
-  float cR = cos(rot);
-  float sR = sin(rot);
-  vec2 localOff = aCorner * (uIsShadow > 0.5 ? quadHalfH * 1.08 : quadHalfH);
+  float cR = cos(aInstA.w);
+  float sR = sin(aInstA.w);
+  vec2 localOff = aCorner * quadHalfH;
   vec2 rotOff = vec2(localOff.x * cR - localOff.y * sR, localOff.x * sR + localOff.y * cR);
   vec2 pos = center + vec2(rotOff.x / max(uAspect, 0.5), rotOff.y);
 
@@ -83,16 +78,12 @@ void main() {
   vec2 halfCrop = vec2(cropU * 0.5, cropV * 0.5);
 
   vUv = centerUv + vec2(aCorner.x * aInstB.y * halfCrop.x, aCorner.y * halfCrop.y);
-  vPos = pos;
   vClampMin = centerUv - halfCrop + vec2(0.0005, 0.0012);
   vClampMax = centerUv + halfCrop - vec2(0.0005, 0.0012);
-  vCropSpan = halfCrop * 2.0;
   vBright = aInstB.z;
 
-  float depthShade = mix(0.70, 1.0, depth);
-  vAlphaGate = smoothstep(0.0, 0.26, gp) * (uIsShadow > 0.5 ? smoothstep(0.08, 0.40, gp) : depthShade);
-
-  vec2 clip = vec2(pos.x * 2.0 - 1.0, 1.0 - pos.y * 2.0);
+  vec2 screenPos = pos;
+  vec2 clip = vec2(screenPos.x * 2.0 - 1.0, 1.0 - screenPos.y * 2.0);
   gl_Position = vec4(clip, 0.0, 1.0);
 }
 `;
@@ -104,47 +95,31 @@ uniform float uProgress;
 uniform float uIsShadow;
 
 varying vec2 vUv;
-varying vec2 vPos;
 varying float vBright;
-varying float vAlphaGate;
 varying vec2 vClampMin;
 varying vec2 vClampMax;
-varying vec2 vCropSpan;
 
 void main() {
-  if (vAlphaGate <= 0.01) discard;
+  vec4 tex = texture2D(uAtlas, clamp(vUv, vClampMin, vClampMax));
+  if (tex.a <= 0.015) discard;
 
   if (uIsShadow > 0.5) {
-    vec2 stepUv = vCropSpan * 0.045;
-    float a = 0.25 * (
-      texture2D(uAtlas, clamp(vUv + vec2(-stepUv.x, -stepUv.y), vClampMin, vClampMax)).a +
-      texture2D(uAtlas, clamp(vUv + vec2( stepUv.x, -stepUv.y), vClampMin, vClampMax)).a +
-      texture2D(uAtlas, clamp(vUv + vec2(-stepUv.x,  stepUv.y), vClampMin, vClampMax)).a +
-      texture2D(uAtlas, clamp(vUv + vec2( stepUv.x,  stepUv.y), vClampMin, vClampMax)).a
-    );
-    float settleFade = 1.0 - smoothstep(0.65, 0.98, uProgress) * 0.55;
-    float sa = a * 0.34 * vAlphaGate * settleFade;
+    float settleFade = 1.0 - smoothstep(0.74, 0.96, uProgress) * 0.65;
+    float sa = tex.a * 0.40 * settleFade;
     if (sa <= 0.004) discard;
     gl_FragColor = vec4(0.03 * sa, 0.04 * sa, 0.05 * sa, sa);
     return;
   }
 
-  vec4 tex = texture2D(uAtlas, clamp(vUv, vClampMin, vClampMax));
-  if (tex.a <= 0.015) discard;
-
-  float alpha = tex.a * vAlphaGate;
-  // Pure photo color with fixed per-grain brightness (0.85..1.10)
+  // 100% opaque pure photo color (only edge antialiasing from tex.a)
   vec3 rawCol = min(tex.rgb * vBright, vec3(tex.a));
 
-  // Gradually settle into discreet dark graphite texture behind "Nossa história" (#14181B)
+  // Once the mass covers the screen, darken everything uniformly to #14181B
   vec3 targetGraphite = vec3(0.078, 0.094, 0.106) * tex.a;
-  float darken = smoothstep(0.45, 0.96, uProgress);
-  vec3 col = mix(rawCol, targetGraphite * 0.68 + rawCol * 0.36, darken);
+  float darken = smoothstep(0.72, 0.98, uProgress);
+  vec3 col = mix(rawCol, targetGraphite * 0.72 + rawCol * 0.30, darken);
 
-  float bottomMeet = smoothstep(0.86, 1.0, vPos.y) * smoothstep(0.84, 1.0, uProgress);
-  col = mix(col, targetGraphite, bottomMeet);
-
-  gl_FragColor = vec4(col * vAlphaGate, alpha);
+  gl_FragColor = vec4(col, tex.a);
 }
 `;
 
@@ -164,35 +139,41 @@ function buildTransitionLayers(aspect) {
   const safeAsp = Math.max(aspect, 0.5);
   const isMobile = safeAsp < 0.9;
 
-  const rMin = isMobile ? 0.0175 : 0.0138;
-  const rMax = isMobile ? 0.0255 : 0.0205;
+  // Same 1 : 2.5 skewed size distribution as hero bed
+  const ryMin = isMobile ? 0.0105 : 0.0085;
+  const ryMax = isMobile ? 0.0260 : 0.0212;
+  const sampleSkewedRy = () => ryMin + Math.pow(rng(), 2.2) * (ryMax - ryMin);
 
-  const packLayer = (cols, rows, depthVal, jitterAmt, sizeMul) => {
+  const packLayer = (cols, rows, depthVal, baseBright) => {
     const grains = [];
     for (let iy = 0; iy < rows; iy++) {
       for (let ix = 0; ix < cols; ix++) {
-        const stagger = (iy % 2) * (0.48 / cols);
-        const cx = -0.04 + ((ix + 0.10 + rng() * 0.80) / cols + stagger) * 1.08;
-        const cy = -0.04 + ((iy + 0.10 + rng() * 0.80) / rows) * 1.12;
-        const ry = (rMin + rng() * (rMax - rMin)) * sizeMul;
+        const stagger = (iy % 2) * (0.45 / cols);
+        const cx = -0.04 + ((ix + 0.12 + rng() * 0.76) / cols + stagger) * 1.08;
+        const cy = -0.04 + ((iy + 0.12 + rng() * 0.76) / rows) * 1.08;
 
-        const delay = Math.max(
-          0,
-          Math.min(0.46, (1.04 - cy) * 0.38 + (rng() - 0.5) * jitterAmt)
-        );
-        const fall = 0.22 + rng() * 0.34 + (1.0 - Math.min(1, Math.max(0, cy))) * 0.18;
+        // Organic advancing front: rightward from left compact bed on desktop; downward from upper bed on mobile
+        const wave = isMobile
+          ? Math.sin(cx * 9.0 + 0.4) * 0.055 + Math.cos(cx * 16.0 - 0.8) * 0.032 + (rng() - 0.5) * 0.035
+          : Math.sin(cy * 8.5 + 0.4) * 0.055 + Math.cos(cy * 15.5 - 0.9) * 0.030 + (rng() - 0.5) * 0.032;
+
+        const frontCoord = isMobile ? (cy - 0.24 + wave) / 0.86 : (cx - 0.20 + wave) / 0.90;
+        const revealAt = Math.max(0.002, Math.min(0.62, frontCoord * 0.62));
+        const pushDirX = isMobile ? (rng() - 0.5) * 0.018 : -0.055 - rng() * 0.025;
+        const pushDirY = isMobile ? -0.055 - rng() * 0.025 : (rng() - 0.5) * 0.018;
 
         grains.push({
           cx,
           cy,
-          ry,
+          ry: sampleSkewedRy(),
           rot: rng() * Math.PI * 2,
           cellIdx: Math.floor(rng() * ATLAS_GRAIN_COUNT),
           flipX: rng() < 0.5 ? -1.0 : 1.0,
-          bright: 0.85 + rng() * 0.25,
+          bright: baseBright * (0.85 + rng() * 0.30),
           seed: rng(),
-          delay,
-          fall,
+          revealAt,
+          pushDirX,
+          pushDirY,
           depth: depthVal,
         });
       }
@@ -210,23 +191,20 @@ function buildTransitionLayers(aspect) {
       instances[p++] = g.flipX;
       instances[p++] = g.bright;
       instances[p++] = g.seed;
-      instances[p++] = g.delay;
-      instances[p++] = g.fall;
+      instances[p++] = g.revealAt;
+      instances[p++] = g.pushDirX;
+      instances[p++] = g.pushDirY;
       instances[p++] = g.depth;
-      instances[p++] = 0.0;
     }
 
     return { depth: depthVal, grains, instances, count: grains.length };
   };
 
-  // Dense overlapping accumulation using same-size grains (4 staggered layers)
-  const colsBase = isMobile ? 24 : 50;
-  const rowsBase = isMobile ? 30 : 28;
+  // 3 dense overlapping layers covering the viewport completely as the mass expands
   return [
-    packLayer(colsBase + 6, rowsBase + 4, 0.22, 0.22, 0.90),
-    packLayer(colsBase + 2, rowsBase + 2, 0.48, 0.22, 0.96),
-    packLayer(colsBase, rowsBase, 0.74, 0.24, 1.0),
-    packLayer(colsBase - 4, rowsBase - 2, 1.0, 0.24, 1.02),
+    packLayer(isMobile ? 28 : 58, isMobile ? 32 : 34, 0.30, 0.50),
+    packLayer(isMobile ? 25 : 52, isMobile ? 29 : 31, 0.65, 0.75),
+    packLayer(isMobile ? 22 : 46, isMobile ? 26 : 27, 1.00, 1.00),
   ];
 }
 
@@ -319,7 +297,7 @@ export class TransitionRenderer {
       aInstC: gl.getAttribLocation(this.grainProg, 'aInstC'),
       uAspect: gl.getUniformLocation(this.grainProg, 'uAspect'),
       uProgress: gl.getUniformLocation(this.grainProg, 'uProgress'),
-      uViewportH: gl.getUniformLocation(this.grainProg, 'uViewportH'),
+      uViewport: gl.getUniformLocation(this.grainProg, 'uViewport'),
       uIsShadow: gl.getUniformLocation(this.grainProg, 'uIsShadow'),
       uAtlas: gl.getUniformLocation(this.grainProg, 'uAtlas'),
     };
@@ -365,8 +343,8 @@ export class TransitionRenderer {
         this.lastH = h;
       }
 
-      // Uniform gradual backdrop darkening toward #14181B right alongside grain accumulation
-      const tBack = Math.max(0, Math.min(1, (p - 0.08) / 0.80));
+      // Smoothly solidify backing toward #14181B right as the mass covers the screen (zero premature dark veil)
+      const tBack = Math.max(0, Math.min(1, (p - 0.64) / 0.16));
       const backAlpha = tBack * tBack * (3 - 2 * tBack);
       gl.clearColor(0.078 * backAlpha, 0.094 * backAlpha, 0.106 * backAlpha, backAlpha);
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -380,7 +358,7 @@ export class TransitionRenderer {
       gl.uniform1i(this.grainLocs.uAtlas, 0);
       gl.uniform1f(this.grainLocs.uAspect, this.aspect);
       gl.uniform1f(this.grainLocs.uProgress, p);
-      gl.uniform1f(this.grainLocs.uViewportH, h);
+      gl.uniform2f(this.grainLocs.uViewport, w, h);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, this.quadCornerBuf);
       gl.enableVertexAttribArray(this.grainLocs.aCorner);
@@ -403,7 +381,7 @@ export class TransitionRenderer {
         gl.vertexAttribPointer(this.grainLocs.aInstB, 4, gl.FLOAT, false, 12 * FSIZE, 4 * FSIZE);
         gl.vertexAttribPointer(this.grainLocs.aInstC, 4, gl.FLOAT, false, 12 * FSIZE, 8 * FSIZE);
 
-        if (lb.depth > 0.30) {
+        if (lb.depth > 0.40) {
           gl.uniform1f(this.grainLocs.uIsShadow, 1.0);
           inst.drawArraysInstanced(gl.TRIANGLES, 0, 6, lb.count);
         }
@@ -430,7 +408,7 @@ export class TransitionRenderer {
     ctx.clearRect(0, 0, w, h);
     if (p <= 0.002) return;
 
-    const tBack = Math.max(0, Math.min(1, (p - 0.08) / 0.80));
+    const tBack = Math.max(0, Math.min(1, (p - 0.64) / 0.16));
     const backAlpha = tBack * tBack * (3 - 2 * tBack);
     if (backAlpha > 0.01) {
       ctx.fillStyle = `rgba(20, 24, 27, ${backAlpha.toFixed(3)})`;
@@ -439,12 +417,9 @@ export class TransitionRenderer {
 
     for (const layer of this.layers) {
       for (const g of layer.grains) {
-        const gp = Math.max(0, Math.min(1, (p - g.delay) / Math.max(0.25, 1 - g.delay * 0.85)));
-        if (gp <= 0.01) continue;
-        const ease = 1 - Math.pow(1 - gp, 2.7);
-        const dy = -g.fall * (1 - ease);
+        if (p < g.revealAt) continue;
         ctx.beginPath();
-        ctx.arc(g.cx * w, (g.cy + dy) * h, Math.max(1.5, g.ry * h), 0, Math.PI * 2);
+        ctx.arc(g.cx * w, g.cy * h, Math.max(1.5, g.ry * h), 0, Math.PI * 2);
         ctx.fillStyle = '#1A1F23';
         ctx.fill();
       }

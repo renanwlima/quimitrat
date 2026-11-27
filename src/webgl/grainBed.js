@@ -1,8 +1,9 @@
 /**
- * Quimitrat — Organic Granular Activated Carbon Bed (Atlas Sprite Instances)
- * - Preserves exact bed contours, positions, grain counts, sizes, and water flow SDF
- * - Assigns each grain a deterministic fixed atlas cell (0..18), rotation, horizontal flip,
- *   scale jitter, and brightness multiplier (0.85..1.10)
+ * Quimitrat — Compact 3-Layer Organic Activated Carbon Bed (Atlas Sprite Instances)
+ * - Compact carbon mass (~25% desktop width, no open water gaps in the core)
+ * - 3 overlapping depth layers: back (0.5 ±15%, widest), mid (0.75 ±15%), front (1.0 ±15%)
+ * - Wide 1 : 2.5 skewed size variety (many small grains, few large grains)
+ * - < 5% loose smaller grains around irregular organic flanks
  */
 
 import { ATLAS_GRAIN_COUNT } from './grainAtlas';
@@ -18,18 +19,6 @@ function mulberry32(seed) {
   };
 }
 
-function createGrainDescriptor(cx, cy, radiusY, rot, rng, seed, forcedCell = null) {
-  const cellIdx = forcedCell !== null ? forcedCell : Math.floor(rng() * ATLAS_GRAIN_COUNT);
-  const flipX = rng() < 0.5 ? -1.0 : 1.0;
-  const ry = radiusY * (0.90 + rng() * 0.22);
-  const bright = 0.85 + rng() * 0.25;
-  return { cx, cy, ry, rot, cellIdx, flipX, bright, seed };
-}
-
-/**
- * Packs layer descriptors into an interleaved instance Float32Array (8 floats/grain):
- * [cx, cy, ry, rot, cellIdx, flipX, bright, seed]
- */
 function packLayerInstances(grains) {
   const data = new Float32Array(grains.length * 8);
   let p = 0;
@@ -51,110 +40,114 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
   const rng = mulberry32(20261127);
   const safeAsp = Math.max(aspect, 0.5);
 
-  const leftContour = (y) => {
-    const base =
-      0.29 +
-      Math.sin(y * 3.1 + 0.4) * 0.075 +
-      Math.cos(y * 7.2 - 0.8) * 0.042 +
-      (y - 0.5) * 0.09;
-    if (isMobile) return base;
-    const clearTopLeft = 0.14 * Math.pow(Math.max(0, 1 - y / 0.62), 1.45);
-    return base + clearTopLeft;
+  // Organic tilted spine leaving upper-left headline clear on desktop & occupying ~25% screen width
+  const bedCenterX = (y) => {
+    const tilt =
+      0.51 +
+      Math.sin(y * 3.1 + 0.4) * 0.042 +
+      Math.cos(y * 5.8 - 0.6) * 0.018 +
+      (y - 0.5) * 0.08;
+    if (isMobile) return tilt;
+    const clearTopLeft = 0.075 * Math.pow(Math.max(0, 1 - y / 0.62), 1.45);
+    return tilt + clearTopLeft;
   };
 
-  const rightContour = (y) =>
-    0.69 +
-    Math.cos(y * 2.8 + 1.1) * 0.08 +
-    Math.sin(y * 6.5 + 0.5) * 0.044 -
-    (y - 0.5) * 0.07;
+  const baseHalfW = isMobile ? 0.145 : 0.122; // ~24.4% total width on desktop
+  const edgeWaveL = (y) =>
+    Math.sin(y * 9.5 + 0.3) * 0.014 + Math.cos(y * 17.0 - 1.1) * 0.008;
+  const edgeWaveR = (y) =>
+    Math.cos(y * 8.8 + 1.2) * 0.014 + Math.sin(y * 15.5 + 0.7) * 0.008;
 
-  const baseRyMin = isMobile ? 0.0175 : 0.0138;
-  const baseRyMax = isMobile ? 0.0255 : 0.0205;
+  const leftContour = (y) => bedCenterX(y) - baseHalfW + edgeWaveL(y);
+  const rightContour = (y) => bedCenterX(y) + baseHalfW + edgeWaveR(y);
 
-  const keepInTaperedHeap = (x, y, strayReach) => {
-    const l = leftContour(y);
-    const r = rightContour(y);
-    const span = Math.max(0.15, r - l);
-    const u = (x - l) / span;
-    if (u >= 0.14 && u <= 0.86) return true;
-    const distEdge = u < 0.14 ? (0.14 - u) / (0.14 + strayReach) : (u - 0.86) / (0.14 + strayReach);
-    const prob = Math.max(0.0, 1.0 - Math.pow(Math.min(1, distEdge), 1.35));
-    return rng() < prob;
+  // Skewed 1 : 2.5 size ratio (many small grains, few larger ones)
+  const ryMin = isMobile ? 0.0105 : 0.0085;
+  const ryMax = isMobile ? 0.0260 : 0.0212;
+  const sampleSkewedRy = () => {
+    const t = Math.pow(rng(), 2.2);
+    return ryMin + t * (ryMax - ryMin);
   };
 
-  const packMoundLayer = (cols, rows, ryMin, ryMax, minDistFactor, strayPad, allowSkipProb) => {
-    const result = [];
-    for (let ix = 0; ix < cols; ix++) {
-      for (let iy = 0; iy < rows; iy++) {
-        const y = -0.14 + ((iy + 0.15 + rng() * 0.72) / rows) * 1.28;
-        const l = leftContour(y) - strayPad;
-        const r = rightContour(y) + strayPad;
+  // Builds a dense jittered stratified grid inside the organic bed strip so core has zero water gaps
+  const packDenseLayer = (cols, rows, padX, baseBright) => {
+    const grains = [];
+    for (let iy = 0; iy < rows; iy++) {
+      for (let ix = 0; ix < cols; ix++) {
+        const y = -0.14 + ((iy + 0.15 + rng() * 0.70) / rows) * 1.28;
+        const l = leftContour(y) - padX;
+        const r = rightContour(y) + padX;
         const stagger = (iy % 2) * (0.45 / cols);
-        const uSpan = Math.min(0.99, Math.max(0.01, (ix + 0.12 + rng() * 0.76) / cols + stagger * (rng() * 0.6)));
-        const x = l + uSpan * (r - l);
+        const u = Math.min(0.995, Math.max(0.005, (ix + 0.12 + rng() * 0.76) / cols + stagger));
+        const cx = l + u * (r - l);
+        const bright = baseBright * (0.85 + rng() * 0.30); // ±15% per grain
 
-        if (!keepInTaperedHeap(x, y, strayPad / Math.max(0.2, rightContour(y) - leftContour(y)))) {
-          continue;
-        }
-        if (rng() > allowSkipProb) continue;
-
-        const ry = ryMin + rng() * (ryMax - ryMin);
-        let tooClose = false;
-        const checkBack = Math.min(result.length, 52);
-        for (let k = result.length - checkBack; k < result.length; k++) {
-          const other = result[k];
-          const dx = (x - other.cx) * safeAsp;
-          const dy = y - other.cy;
-          if (Math.hypot(dx, dy) < (ry + other.ry) * minDistFactor) {
-            tooClose = true;
-            break;
-          }
-        }
-        if (tooClose) continue;
-
-        result.push(createGrainDescriptor(x, y, ry, rng() * Math.PI * 2, rng, rng()));
+        grains.push({
+          cx,
+          cy: y,
+          ry: sampleSkewedRy(),
+          rot: rng() * Math.PI * 2,
+          cellIdx: Math.floor(rng() * ATLAS_GRAIN_COUNT),
+          flipX: rng() < 0.5 ? -1.0 : 1.0,
+          bright,
+          seed: rng(),
+        });
       }
     }
-    return result;
+    return grains;
   };
 
-  const farBgGrains = [];
-  const farTarget = isMobile ? 44 : 88;
-  for (let i = 0; i < farTarget * 3 && farBgGrains.length < farTarget; i++) {
-    const y = -0.08 + rng() * 1.16;
-    const isLeftSide = rng() < 0.52;
-    const contourX = isLeftSide ? leftContour(y) : rightContour(y);
-    const offsetDir = isLeftSide ? -1 : 1;
-    const x = contourX + offsetDir * (-0.02 + rng() * 0.095);
-    if (!isMobile && x < 0.42 && y < 0.54) continue;
-    const ry = baseRyMin * (0.62 + rng() * 0.38);
-    farBgGrains.push(createGrainDescriptor(x, y, ry, rng() * Math.PI * 2, rng, rng()));
-  }
+  // 3 compact overlapping layers: back widest (0.5 ±15%), mid (0.75 ±15%), front (1.0 ±15%)
+  const layer0 = packDenseLayer(isMobile ? 15 : 25, isMobile ? 42 : 62, isMobile ? 0.024 : 0.022, 0.50);
+  const layer1 = packDenseLayer(isMobile ? 14 : 23, isMobile ? 39 : 59, isMobile ? 0.010 : 0.009, 0.75);
+  const layer2 = packDenseLayer(isMobile ? 12 : 20, isMobile ? 35 : 53, 0.0, 1.00);
 
-  const layer0 = packMoundLayer(isMobile ? 16 : 30, isMobile ? 18 : 26, baseRyMin * 1.0, baseRyMax * 1.08, 0.72, 0.015, 0.94);
-  const layer1 = packMoundLayer(isMobile ? 15 : 28, isMobile ? 17 : 24, baseRyMin * 0.96, baseRyMax * 1.02, 0.87, 0.045, 0.86);
-  const layer2 = packMoundLayer(isMobile ? 13 : 24, isMobile ? 15 : 21, baseRyMin * 0.92, baseRyMax * 0.98, 0.94, 0.075, 0.76);
-
-  const strayCount = isMobile ? 14 : 28;
+  // Few loose smaller grains along irregular outer edges (< 5% of total)
+  const coreTotal = layer0.length + layer1.length + layer2.length;
+  const maxStray = Math.floor(coreTotal * 0.038);
+  const strayCount = Math.min(maxStray, isMobile ? 55 : 120);
+  const strayGrains = [];
   for (let s = 0; s < strayCount; s++) {
-    const y = 0.06 + rng() * 0.88;
-    const isLeft = rng() < 0.56;
-    const baseEdge = isLeft ? leftContour(y) : rightContour(y);
-    const x = baseEdge + (isLeft ? -1 : 1) * (0.045 + rng() * 0.065);
-    if (!isMobile && x < 0.42 && y < 0.54) continue;
-    const ry = baseRyMin * (0.74 + rng() * 0.36);
-    layer2.push(createGrainDescriptor(x, y, ry, rng() * Math.PI * 2, rng, rng()));
+    const y = -0.06 + rng() * 1.12;
+    const isLeft = rng() < 0.54;
+    const edgeX = isLeft ? leftContour(y) : rightContour(y);
+    const cx = edgeX + (isLeft ? -1 : 1) * (0.014 + Math.pow(rng(), 1.4) * 0.042);
+    if (!isMobile && cx < 0.36 && y < 0.56) continue;
+    strayGrains.push({
+      cx,
+      cy: y,
+      ry: ryMin * (0.76 + rng() * 0.42),
+      rot: rng() * Math.PI * 2,
+      cellIdx: Math.floor(rng() * ATLAS_GRAIN_COUNT),
+      flipX: rng() < 0.5 ? -1.0 : 1.0,
+      bright: 0.75 * (0.85 + rng() * 0.30),
+      seed: rng(),
+    });
   }
 
+  // Focal grain near left entry edge for pore zoom & adsorbed impurity cluster
   const heroY = 0.5;
-  const heroX = leftContour(heroY) + 0.055;
-  const heroRy = isMobile ? 0.024 : 0.0215;
-  const heroGrainObj = createGrainDescriptor(heroX, heroY, heroRy, 0.72, mulberry32(9911), 0.777, 1);
-  layer2.push(heroGrainObj);
+  const heroX = leftContour(heroY) + 0.026;
+  const heroRy = isMobile ? 0.023 : 0.0195;
+  layer2.push({
+    cx: heroX,
+    cy: heroY,
+    ry: heroRy,
+    rot: 0.72,
+    cellIdx: 1,
+    flipX: 1.0,
+    bright: 1.04,
+    seed: 0.777,
+  });
 
-  const obstacleGrains = [...layer1, ...layer2];
+  // Representative subsample (~320 grains) for fast water deflection SDF
+  const combinedFront = [...layer1, ...layer2];
+  const stepSkip = Math.max(1, Math.floor(combinedFront.length / 320));
+  const obstacleGrains = [];
+  for (let i = 0; i < combinedFront.length; i += stepSkip) {
+    obstacleGrains.push(combinedFront[i]);
+  }
 
-  // Fast spatial SDF & flow solver matching original contour behavior
   const gridW = isMobile ? 160 : 256;
   const gridH = isMobile ? 80 : 128;
   const total = gridW * gridH;
@@ -316,7 +309,7 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
     const py = (j + 0.5) / gridH;
     const l = leftContour(py);
     const r = rightContour(py);
-    const wContour = Math.max(0.18, r - l);
+    const wContour = Math.max(0.12, r - l);
     for (let i = 0; i < gridW; i++) {
       const px = (i + 0.5) / gridW;
       const idx = j * gridW + i;
@@ -324,7 +317,7 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
       const encVy = Math.max(0, Math.min(255, Math.round((vy[idx] * 0.38 + 0.5) * 255)));
       const encSdf = Math.max(0, Math.min(255, Math.round((sdf[idx] * 8.0 + 0.35) * 255)));
 
-      let t = (px - (l - 0.03)) / (wContour + 0.06);
+      let t = (px - (l - 0.02)) / (wContour + 0.04);
       t = Math.max(0, Math.min(1, t));
       const smoothClarity = t * t * (3 - 2 * t);
       const off = idx * 4;
@@ -335,11 +328,16 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
     }
   }
 
+  const backAll = [...layer0, ...strayGrains];
+  const totalGrainCount = backAll.length + layer1.length + layer2.length;
+
   return {
     aspect,
+    totalGrainCount,
+    strayCount: strayGrains.length,
     leftContour,
     rightContour,
-    heroGrain: { x: heroGrainObj.cx, y: heroGrainObj.cy, r: heroRy },
+    heroGrain: { x: heroX, y: heroY, r: heroRy },
     gridW,
     gridH,
     flowTextureData,
@@ -353,10 +351,9 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
       vy: sampleGrid(vy, u, v),
     }),
     layers: [
-      { depth: 0.08, grains: farBgGrains, instances: packLayerInstances(farBgGrains) },
-      { depth: 0.28, grains: layer0, instances: packLayerInstances(layer0) },
-      { depth: 0.64, grains: layer1, instances: packLayerInstances(layer1) },
-      { depth: 0.98, grains: layer2, instances: packLayerInstances(layer2) },
+      { depth: 0.30, grains: backAll, instances: packLayerInstances(backAll) },
+      { depth: 0.65, grains: layer1, instances: packLayerInstances(layer1) },
+      { depth: 1.00, grains: layer2, instances: packLayerInstances(layer2) },
     ],
   };
 }
