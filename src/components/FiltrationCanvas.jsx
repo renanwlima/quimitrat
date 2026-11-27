@@ -3,7 +3,7 @@ import { buildGrainBed } from '../webgl/grainBed';
 import { ImpuritySystem } from '../webgl/impuritySystem';
 import { FiltrationRenderer } from '../webgl/filtrationRenderer';
 
-export default function FiltrationCanvas({ cameraRef, introRef, onBedReady }) {
+export default function FiltrationCanvas({ cameraRef, introRef, collapseRef, onBedReady }) {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
 
@@ -60,12 +60,17 @@ export default function FiltrationCanvas({ cameraRef, introRef, onBedReady }) {
         ? { bedSettle: 1, waterReveal: 1 }
         : introRef?.current || { bedSettle: 1, waterReveal: 1 };
 
+    const getCollapse = () =>
+      collapseRef?.current !== undefined ? collapseRef.current : 0;
+
     const drawSingleFrame = () => {
       const target = getTargetCam();
       renderer.render(
         elapsedSim,
         reducedMotion ? { x: 0.5, y: 0.5, zoom: 1.0 } : target,
-        getIntroState()
+        getIntroState(),
+        getCollapse(),
+        reducedMotion
       );
     };
 
@@ -86,7 +91,7 @@ export default function FiltrationCanvas({ cameraRef, introRef, onBedReady }) {
       currentCam.zoom += (target.zoom - currentCam.zoom) * camSmooth;
 
       impurities.step(dt);
-      renderer.render(elapsedSim, currentCam, getIntroState());
+      renderer.render(elapsedSim, currentCam, getIntroState(), getCollapse(), false);
 
       rafId = window.requestAnimationFrame(tick);
     };
@@ -173,15 +178,23 @@ export default function FiltrationCanvas({ cameraRef, introRef, onBedReady }) {
     };
     motionQuery.addEventListener('change', onMotionChange);
 
+    const onReducedMotionScroll = () => {
+      if (reducedMotion && isVisible) {
+        drawSingleFrame();
+      }
+    };
+    window.addEventListener('scroll', onReducedMotionScroll, { passive: true });
+
     return () => {
       stopLoop();
       resizeObserver.disconnect();
       intersectionObserver.disconnect();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       motionQuery.removeEventListener('change', onMotionChange);
+      window.removeEventListener('scroll', onReducedMotionScroll);
       renderer.destroy();
     };
-  }, [cameraRef, introRef, onBedReady]);
+  }, [cameraRef, introRef, collapseRef, onBedReady]);
 
   return (
     <div

@@ -1,9 +1,10 @@
 /**
- * Quimitrat — Compact 3-Layer Organic Activated Carbon Bed (Atlas Sprite Instances)
- * - Compact carbon mass (~25% desktop width, no open water gaps in the core)
- * - 3 overlapping depth layers: back (0.5 ±15%, widest), mid (0.75 ±15%), front (1.0 ±15%)
- * - Wide 1 : 2.5 skewed size variety (many small grains, few large grains)
+ * Quimitrat — Compact 3-Layer Organic "<" Activated Carbon Bed (Atlas Sprite Instances)
+ * - Smooth rounded "<" curve (desktop center ~66% top, ~48% middle, ~60% bottom), clear of hero title
+ * - Reinforced Layer 0 background (0.5 ±15%, widest) eliminates core water pinholes
+ * - Layer 1 mid (0.75 ±15%) and Layer 2 front (1.0 ±15%) with 1 : 2.5 skewed size variety
  * - < 5% loose smaller grains around irregular organic flanks
+ * - Packs 12 floats/instance including deterministic scroll-fall targets + continuation top grains
  */
 
 import { ATLAS_GRAIN_COUNT } from './grainAtlas';
@@ -19,8 +20,12 @@ function mulberry32(seed) {
   };
 }
 
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
 function packLayerInstances(grains) {
-  const data = new Float32Array(grains.length * 8);
+  const data = new Float32Array(grains.length * 12);
   let p = 0;
   for (let i = 0; i < grains.length; i++) {
     const g = grains[i];
@@ -32,6 +37,10 @@ function packLayerInstances(grains) {
     data[p++] = g.flipX;
     data[p++] = g.bright;
     data[p++] = g.seed;
+    data[p++] = g.landX;
+    data[p++] = g.landY;
+    data[p++] = g.fallDelay;
+    data[p++] = g.isExtraTop;
   }
   return data;
 }
@@ -40,23 +49,20 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
   const rng = mulberry32(20261127);
   const safeAsp = Math.max(aspect, 0.5);
 
-  // Organic tilted spine leaving upper-left headline clear on desktop & occupying ~25% screen width
+  // Smooth rounded "<" curve: desktop ~66% at y=0, ~49% at y=0.5, ~60% at y=1.0 (clear of headline)
   const bedCenterX = (y) => {
-    const tilt =
-      0.51 +
-      Math.sin(y * 3.1 + 0.4) * 0.042 +
-      Math.cos(y * 5.8 - 0.6) * 0.018 +
-      (y - 0.5) * 0.08;
-    if (isMobile) return tilt;
-    const clearTopLeft = 0.075 * Math.pow(Math.max(0, 1 - y / 0.62), 1.45);
-    return tilt + clearTopLeft;
+    const dy = y - 0.5;
+    if (isMobile) {
+      return 0.53 - 0.04 * dy + 0.36 * dy * dy;
+    }
+    return 0.495 - 0.06 * dy + 0.54 * dy * dy;
   };
 
-  const baseHalfW = isMobile ? 0.145 : 0.122; // ~24.4% total width on desktop
+  const baseHalfW = isMobile ? 0.140 : 0.106; // ~21-23% desktop width, clear of hero text & button
   const edgeWaveL = (y) =>
-    Math.sin(y * 9.5 + 0.3) * 0.014 + Math.cos(y * 17.0 - 1.1) * 0.008;
+    Math.sin(y * 8.4 + 0.4) * 0.014 + Math.cos(y * 16.2 - 0.9) * 0.008;
   const edgeWaveR = (y) =>
-    Math.cos(y * 8.8 + 1.2) * 0.014 + Math.sin(y * 15.5 + 0.7) * 0.008;
+    Math.cos(y * 7.9 + 1.1) * 0.014 + Math.sin(y * 14.8 + 0.6) * 0.008;
 
   const leftContour = (y) => bedCenterX(y) - baseHalfW + edgeWaveL(y);
   const rightContour = (y) => bedCenterX(y) + baseHalfW + edgeWaveR(y);
@@ -69,8 +75,26 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
     return ryMin + t * (ryMax - ryMin);
   };
 
-  // Builds a dense jittered stratified grid inside the organic bed strip so core has zero water gaps
-  const packDenseLayer = (cols, rows, padX, baseBright) => {
+  // Assign deterministic downward fall targets + varied per-grain release delays (no solid-block fall)
+  const assignHeroFall = (cy) => {
+    const landX = -0.04 + rng() * 1.08;
+    let landY;
+    if (cy >= 0.70) {
+      landY = clamp(Math.max(cy + 0.02, 0.78) + rng() * 0.24, 0.78, 1.05);
+    } else if (cy >= 0.22) {
+      landY = clamp(cy + 0.10 + rng() * 0.34, 0.36, 1.02);
+    } else {
+      landY = clamp(Math.max(0.24, cy + 0.18) + rng() * 0.40, 0.24, 0.84);
+    }
+    const yNorm = clamp(landY, 0.0, 1.0);
+    // Bottom-to-top schedule with strong grain-by-grain stagger
+    const baseDelay = (1.0 - yNorm) * 0.38;
+    const fallDelay = clamp(baseDelay + (rng() - 0.35) * 0.16, 0.01, 0.54);
+    return { landX, landY, fallDelay, isExtraTop: 0.0 };
+  };
+
+  // Builds a dense jittered stratified grid inside the "<" contour
+  const packDenseLayer = (cols, rows, padX, baseBright, minRyFloor = 0) => {
     const grains = [];
     for (let iy = 0; iy < rows; iy++) {
       for (let ix = 0; ix < cols; ix++) {
@@ -81,38 +105,48 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
         const u = Math.min(0.995, Math.max(0.005, (ix + 0.12 + rng() * 0.76) / cols + stagger));
         const cx = l + u * (r - l);
         const bright = baseBright * (0.85 + rng() * 0.30); // ±15% per grain
+        const ry = Math.max(minRyFloor, sampleSkewedRy());
+        const fall = assignHeroFall(y);
 
         grains.push({
           cx,
           cy: y,
-          ry: sampleSkewedRy(),
+          ry,
           rot: rng() * Math.PI * 2,
           cellIdx: Math.floor(rng() * ATLAS_GRAIN_COUNT),
           flipX: rng() < 0.5 ? -1.0 : 1.0,
           bright,
           seed: rng(),
+          ...fall,
         });
       }
     }
     return grains;
   };
 
-  // 3 compact overlapping layers: back widest (0.5 ±15%), mid (0.75 ±15%), front (1.0 ±15%)
-  const layer0 = packDenseLayer(isMobile ? 15 : 25, isMobile ? 42 : 62, isMobile ? 0.024 : 0.022, 0.50);
+  // Reinforce ONLY Layer 0 background (0.5 ±15%, widest) to seal small core pinholes
+  const layer0 = packDenseLayer(
+    isMobile ? 20 : 33,
+    isMobile ? 52 : 78,
+    isMobile ? 0.024 : 0.022,
+    0.50,
+    ryMin * 1.12
+  );
   const layer1 = packDenseLayer(isMobile ? 14 : 23, isMobile ? 39 : 59, isMobile ? 0.010 : 0.009, 0.75);
   const layer2 = packDenseLayer(isMobile ? 12 : 20, isMobile ? 35 : 53, 0.0, 1.00);
 
-  // Few loose smaller grains along irregular outer edges (< 5% of total)
+  // Few loose smaller grains along irregular outer edges (< 5% of hero core)
   const coreTotal = layer0.length + layer1.length + layer2.length;
-  const maxStray = Math.floor(coreTotal * 0.038);
+  const maxStray = Math.floor(coreTotal * 0.032);
   const strayCount = Math.min(maxStray, isMobile ? 55 : 120);
   const strayGrains = [];
   for (let s = 0; s < strayCount; s++) {
     const y = -0.06 + rng() * 1.12;
     const isLeft = rng() < 0.54;
     const edgeX = isLeft ? leftContour(y) : rightContour(y);
-    const cx = edgeX + (isLeft ? -1 : 1) * (0.014 + Math.pow(rng(), 1.4) * 0.042);
-    if (!isMobile && cx < 0.36 && y < 0.56) continue;
+    const cx = edgeX + (isLeft ? -1 : 1) * (0.014 + Math.pow(rng(), 1.4) * 0.038);
+    if (!isMobile && cx < 0.44 && y < 0.52) continue;
+    const fall = assignHeroFall(y);
     strayGrains.push({
       cx,
       cy: y,
@@ -122,6 +156,7 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
       flipX: rng() < 0.5 ? -1.0 : 1.0,
       bright: 0.75 * (0.85 + rng() * 0.30),
       seed: rng(),
+      ...fall,
     });
   }
 
@@ -138,7 +173,43 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
     flipX: 1.0,
     bright: 1.04,
     seed: 0.777,
+    landX: 0.44,
+    landY: 0.72,
+    fallDelay: 0.18,
+    isExtraTop: 0.0,
   });
+
+  // Continuation grains for upper-screen collapse coverage (enter strictly from y < -0.15)
+  const buildExtraTopLayer = (cols, rows, baseBright) => {
+    const extra = [];
+    for (let iy = 0; iy < rows; iy++) {
+      for (let ix = 0; ix < cols; ix++) {
+        const landX = -0.04 + ((ix + 0.12 + rng() * 0.76) / cols) * 1.08;
+        const landY = -0.04 + ((iy + 0.12 + rng() * 0.76) / rows) * 0.74; // covers -0.04..0.70
+        const yNorm = clamp(landY, 0.0, 1.0);
+        const fallDelay = clamp(0.18 + (1.0 - yNorm) * 0.34 + (rng() - 0.5) * 0.12, 0.14, 0.55);
+        extra.push({
+          cx: landX,
+          cy: -0.22 - rng() * 0.25,
+          ry: sampleSkewedRy(),
+          rot: rng() * Math.PI * 2,
+          cellIdx: Math.floor(rng() * ATLAS_GRAIN_COUNT),
+          flipX: rng() < 0.5 ? -1.0 : 1.0,
+          bright: baseBright * (0.85 + rng() * 0.30),
+          seed: rng(),
+          landX,
+          landY,
+          fallDelay,
+          isExtraTop: 1.0,
+        });
+      }
+    }
+    return extra;
+  };
+
+  const extra0 = buildExtraTopLayer(isMobile ? 28 : 48, isMobile ? 18 : 30, 0.50);
+  const extra1 = buildExtraTopLayer(isMobile ? 24 : 40, isMobile ? 16 : 26, 0.75);
+  const extra2 = buildExtraTopLayer(isMobile ? 20 : 34, isMobile ? 14 : 22, 1.00);
 
   // Representative subsample (~320 grains) for fast water deflection SDF
   const combinedFront = [...layer1, ...layer2];
@@ -328,13 +399,17 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
     }
   }
 
-  const backAll = [...layer0, ...strayGrains];
-  const totalGrainCount = backAll.length + layer1.length + layer2.length;
+  const backAll = [...layer0, ...strayGrains, ...extra0];
+  const midAll = [...layer1, ...extra1];
+  const frontAll = [...layer2, ...extra2];
+  const heroGrainCount = layer0.length + strayGrains.length + layer1.length + layer2.length;
 
   return {
     aspect,
-    totalGrainCount,
+    heroGrainCount,
+    totalGrainCount: backAll.length + midAll.length + frontAll.length,
     strayCount: strayGrains.length,
+    bedCenterX,
     leftContour,
     rightContour,
     heroGrain: { x: heroX, y: heroY, r: heroRy },
@@ -352,8 +427,8 @@ export function buildGrainBed(aspect = 2.0, isMobile = false) {
     }),
     layers: [
       { depth: 0.30, grains: backAll, instances: packLayerInstances(backAll) },
-      { depth: 0.65, grains: layer1, instances: packLayerInstances(layer1) },
-      { depth: 1.00, grains: layer2, instances: packLayerInstances(layer2) },
+      { depth: 0.65, grains: midAll, instances: packLayerInstances(midAll) },
+      { depth: 1.00, grains: frontAll, instances: packLayerInstances(frontAll) },
     ],
   };
 }

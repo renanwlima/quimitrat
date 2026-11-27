@@ -28,7 +28,7 @@ export default function App() {
     (window.matchMedia('(prefers-reduced-motion: reduce)').matches || window.scrollY > 2);
 
   const introRef = useRef(
-    shouldSkipIntro() ? { bedSettle: 1, waterReveal: 1 } : { bedSettle: 0, waterReveal: 0 }
+    shouldSkipIntro() ? { bedSettle: 1, waterReveal: 1 } : { bedSettle: 0, waterReveal: 1 }
   );
   const [uiRevealed, setUiRevealed] = useState(() => shouldSkipIntro());
 
@@ -73,17 +73,16 @@ export default function App() {
       if (finished) return;
       const elapsedSec = (now - start) / 1000;
 
-      // 0.00..0.12s amber water -> 0.12..1.05s bed settles -> 0.62..1.42s blue reveal -> 1.28s UI reveal (total <= 1.85s)
-      const bedSettle = smoothstep((elapsedSec - 0.12) / 0.93);
-      const waterReveal = smoothstep((elapsedSec - 0.62) / 0.8);
+      // Water already amber+blue from frame 1; grains drop from top border over ~1.5s; UI enters mid-fall
+      const bedSettle = Math.min(1, Math.max(0, elapsedSec / 1.5));
 
-      introRef.current = { bedSettle, waterReveal };
+      introRef.current = { bedSettle, waterReveal: 1 };
 
-      if (elapsedSec >= 1.28) {
+      if (elapsedSec >= 0.45) {
         setUiRevealed(true);
       }
 
-      if (elapsedSec >= 1.48) {
+      if (elapsedSec >= 1.52) {
         completeIntro();
         return;
       }

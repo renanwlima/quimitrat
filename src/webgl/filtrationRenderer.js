@@ -1,10 +1,11 @@
 /**
  * Quimitrat — Camera-Driven WebGL Filtration Renderer (Photographic Grain Atlas Sprites)
- * - Preserves water contour shaders, impurities, camera framing, and intro sequence untouched
- * - Renders each carbon grain as a camera-facing instanced quad sampling /provisorio/atlas-graos-v3.png
- * - Pure photo color (zero calculated lighting, procedural texture, normal map, or tinting)
- * - Premultiplied alpha, mipmaps without cross-cell bleed, depth-ordered layers, soft offset drop shadow
- * - Enforces <= 90 physical pixel cap on the longest grain side (accounting for DPR and zoom)
+ * - Preserves water contour shaders, impurities, camera framing, and pure atlas colors
+ * - Intro: grains drop staggered strictly from above top border into "<" bed over ~1.5s
+ * - Collapse transition: same bed grains detach bottom-to-top, fall downward spreading full-width,
+ *   joined by top continuation grains; irregular graphite mound backing rises underneath, then
+ *   screen and grains darken uniformly to #14181B behind "Nossa história"
+ * - Enforces <= 90 physical pixel cap on longest grain side and 100% scroll reversibility
  */
 
 import {
@@ -37,6 +38,8 @@ uniform float uAspect;
 uniform vec2 uCamCenter;
 uniform float uCamZoom;
 uniform float uWaterReveal;
+uniform float uCollapse;
+uniform float uReducedMotion;
 
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -57,8 +60,6 @@ void main() {
   vec2 worldUv = (vUv - 0.5) / uCamZoom + uCamCenter;
   vec4 flow = texture2D(uFlowMap, clamp(worldUv, vec2(0.0), vec2(1.0)));
   float clarity = flow.a;
-  float sdf = (flow.b - 0.35) / 8.0;
-
   float effClarity = clarity * smoothstep(0.02, 0.96, uWaterReveal);
 
   // Richer warm amber entrance (#D99A3E edge -> #E8BC72 near bed)
@@ -80,9 +81,28 @@ void main() {
   float softCaustic = smoothstep(0.42, 0.82, causticA * 0.55 + causticB * 0.45);
   clearCol += vec3(0.028, 0.042, 0.052) * softCaustic * smoothstep(0.55, 0.98, effClarity);
 
-  // Direct transition from warm amber to vivid blue behind the opaque carbon bed (no whitish band)
+  // Direct transition from warm amber to vivid blue behind the opaque carbon bed
   float tClear = smoothstep(0.28, 0.72, effClarity);
   vec3 waterCol = mix(turbidCol, clearCol, tClear);
+
+  vec3 graphite14 = vec3(0.0784, 0.0941, 0.1059); // #14181B
+  if (uReducedMotion > 0.5) {
+    waterCol = mix(waterCol, graphite14, smoothstep(0.0, 0.92, uCollapse));
+  } else if (uCollapse > 0.001) {
+    // Dark backing strictly behind & below the irregular rising mound surface (water never leaks in mound)
+    float pileP = smoothstep(0.08, 0.78, uCollapse);
+    float baseSurfY = mix(1.08, -0.09, pileP);
+    float wave = (noise(vec2(vUv.x * 7.2, 1.3)) - 0.5) * 0.09 + (noise(vec2(vUv.x * 16.5, 4.7)) - 0.5) * 0.04;
+    float surfY = baseSurfY + wave;
+    float moundActive = smoothstep(0.06, 0.18, uCollapse);
+    float belowMound = smoothstep(surfY - 0.025, surfY + 0.025, vUv.y) * moundActive;
+    vec3 pileBacking = vec3(0.062, 0.074, 0.084);
+    waterCol = mix(waterCol, pileBacking, belowMound);
+
+    // Uniform darkening after piled grains cover screen
+    float darkT = smoothstep(0.76, 0.98, uCollapse);
+    waterCol = mix(waterCol, graphite14, darkT);
+  }
 
   gl_FragColor = vec4(waterCol, 1.0);
 }
@@ -96,14 +116,17 @@ const INV_ROWS = 1.0 / ATLAS_ROWS;
 
 const QUAD_GRAIN_VERT = `
 precision highp float;
-attribute vec2 aCorner; // (-1..1, -1..1)
-attribute vec4 aInstA;  // x=cx, y=cy, z=ry, w=rot
-attribute vec4 aInstB;  // x=cellIdx, y=flipX, z=bright, w=seed
+attribute vec2 aCorner;   // (-1..1, -1..1)
+attribute vec4 aInstA;    // x=cx, y=cy, z=ry, w=rot
+attribute vec4 aInstB;    // x=cellIdx, y=flipX, z=bright, w=seed
+attribute vec4 aInstFall; // x=landX, y=landY, z=fallDelay, w=isExtraTop
 
 uniform float uAspect;
 uniform vec2 uCamCenter;
 uniform float uCamZoom;
 uniform float uBedSettle;
+uniform float uCollapse;
+uniform float uReducedMotion;
 uniform vec2 uViewport;
 uniform float uIsShadow;
 
@@ -113,28 +136,75 @@ varying vec2 vClampMin;
 varying vec2 vClampMax;
 
 void main() {
+  float safeAsp = max(uAspect, 0.5);
   float seed = aInstB.w;
-  float delay = fract(seed * 7.3) * 0.34;
-  float gp = clamp((uBedSettle - delay) / (1.0 - delay), 0.0, 1.0);
-  float ease = 1.0 - pow(1.0 - gp, 3.0);
+  float isExtraTop = aInstFall.w;
 
-  // During intro animation, grains gather from above/scattered into the compact mass (zero fade)
-  vec2 gatherOff = vec2((fract(seed * 13.7) - 0.5) * 0.10, -0.24 - fract(seed * 5.9) * 0.14);
-  vec2 center = aInstA.xy + gatherOff * (1.0 - ease);
-  if (uIsShadow > 0.5) {
-    center += vec2(3.0 / max(1.0, uViewport.x * uCamZoom), 3.0 / max(1.0, uViewport.y * uCamZoom));
+  float maxQuadHalfScreenY = (90.0 / ${MAX_VISIBLE_RATIO_IN_CROP.toFixed(6)}) / max(1.0, 2.0 * uViewport.y);
+  vec2 screenPos;
+
+  if (uCollapse <= 0.001 || uReducedMotion > 0.5) {
+    if (isExtraTop > 0.5) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      return;
+    }
+
+    vec2 center = aInstA.xy;
+    if (uBedSettle < 0.999 && uReducedMotion < 0.5) {
+      // Drop staggered strictly from above top screen edge directly into final "<" positions
+      float delay = (1.0 - clamp(aInstA.y, 0.0, 1.0)) * 0.30 + fract(seed * 7.3) * 0.24;
+      float gp = clamp((uBedSettle - delay) / max(0.28, 1.0 - delay), 0.0, 1.0);
+      float ease = 1.0 - pow(1.0 - gp, 2.4);
+      vec2 startPos = vec2(aInstA.x + (fract(seed * 13.7) - 0.5) * 0.08, -0.14 - fract(seed * 9.7) * 0.26);
+      center = mix(startPos, aInstA.xy, ease);
+    }
+
+    if (uIsShadow > 0.5) {
+      center += vec2(3.0 / max(1.0, uViewport.x * uCamZoom), 3.0 / max(1.0, uViewport.y * uCamZoom));
+    }
+
+    float quadHalfWorld = min(
+      aInstA.z * ${CROP_SCALE_OVER_GRAIN.toFixed(6)},
+      maxQuadHalfScreenY / max(uCamZoom, 0.01)
+    );
+
+    float cR = cos(aInstA.w);
+    float sR = sin(aInstA.w);
+    vec2 localOff = aCorner * quadHalfWorld;
+    vec2 rotOff = vec2(localOff.x * cR - localOff.y * sR, localOff.x * sR + localOff.y * cR);
+    vec2 pos = center + vec2(rotOff.x / safeAsp, rotOff.y);
+    screenPos = (pos - uCamCenter) * uCamZoom + 0.5;
+  } else {
+    // Unified deterministic scroll fall: hero grains detach where they sit; extra grains enter from y < -0.14
+    vec2 startScreen = (isExtraTop > 0.5)
+      ? vec2(aInstFall.x + (fract(seed * 13.1) - 0.5) * 0.08, -0.14 - fract(seed * 7.1) * 0.28)
+      : (aInstA.xy - uCamCenter) * uCamZoom + 0.5;
+
+    float fDelay = min(aInstFall.z, 0.52);
+    float ft = clamp((uCollapse - fDelay) / 0.24, 0.0, 1.0);
+    float fallY = ft * ft * (1.18 - 0.18 * ft);
+    float driftX = sin(ft * 1.570796);
+    float curveX = sin(ft * 3.141592) * (fract(seed * 23.1) - 0.5) * 0.04;
+
+    float endY = min(1.06, max(aInstFall.y, startScreen.y));
+    vec2 screenCenter = vec2(
+      mix(startScreen.x, aInstFall.x, driftX) + curveX,
+      mix(startScreen.y, endY, fallY)
+    );
+
+    if (uIsShadow > 0.5) {
+      screenCenter += vec2(3.0 / max(1.0, uViewport.x), 3.0 / max(1.0, uViewport.y));
+    }
+
+    // Keep exact same size as hero grain at start of fall (never grow larger during fall)
+    float quadHalfScreenY = min(aInstA.z * ${CROP_SCALE_OVER_GRAIN.toFixed(6)} * uCamZoom, maxQuadHalfScreenY);
+    float ang = aInstA.w + (fract(seed * 29.7) - 0.5) * 0.85 * ft;
+    float cR = cos(ang);
+    float sR = sin(ang);
+    vec2 localOff = aCorner * quadHalfScreenY;
+    vec2 rotOff = vec2(localOff.x * cR - localOff.y * sR, localOff.x * sR + localOff.y * cR);
+    screenPos = screenCenter + vec2(rotOff.x / safeAsp, rotOff.y);
   }
-
-  // Size quad strictly by visible grain (~68px in 104px crop), hard-capped <= 90 physical px
-  float quadHalfH = aInstA.z * ${CROP_SCALE_OVER_GRAIN.toFixed(6)};
-  float maxQuadHalfWorld = (90.0 / ${MAX_VISIBLE_RATIO_IN_CROP.toFixed(6)}) / max(1.0, 2.0 * uViewport.y * uCamZoom);
-  quadHalfH = min(quadHalfH, maxQuadHalfWorld);
-
-  float cR = cos(aInstA.w);
-  float sR = sin(aInstA.w);
-  vec2 localOff = aCorner * quadHalfH;
-  vec2 rotOff = vec2(localOff.x * cR - localOff.y * sR, localOff.x * sR + localOff.y * cR);
-  vec2 pos = center + vec2(rotOff.x / max(uAspect, 0.5), rotOff.y);
 
   float idx = floor(aInstB.x + 0.5);
   float col = mod(idx, ${ATLAS_COLS.toFixed(1)});
@@ -149,7 +219,6 @@ void main() {
   vClampMax = centerUv + halfCrop - vec2(0.0005, 0.0012);
   vBright = aInstB.z;
 
-  vec2 screenPos = (pos - uCamCenter) * uCamZoom + 0.5;
   vec2 clip = vec2(screenPos.x * 2.0 - 1.0, 1.0 - screenPos.y * 2.0);
   gl_Position = vec4(clip, 0.0, 1.0);
 }
@@ -159,6 +228,8 @@ const QUAD_GRAIN_FRAG = `
 precision highp float;
 uniform sampler2D uAtlas;
 uniform float uIsShadow;
+uniform float uCollapse;
+uniform float uReducedMotion;
 
 varying vec2 vUv;
 varying float vBright;
@@ -169,15 +240,21 @@ void main() {
   vec4 tex = texture2D(uAtlas, clamp(vUv, vClampMin, vClampMax));
   if (tex.a <= 0.015) discard;
 
+  float darkT = (uReducedMotion > 0.5)
+    ? smoothstep(0.0, 0.92, uCollapse)
+    : smoothstep(0.76, 0.98, uCollapse);
+
   if (uIsShadow > 0.5) {
-    // Tight ~3px contact shadow (only darkens contact silhouette, zero wide blurry halo)
-    float sa = tex.a * 0.42;
+    float sa = tex.a * 0.42 * (1.0 - darkT * 0.90);
     gl_FragColor = vec4(0.03 * sa, 0.04 * sa, 0.05 * sa, sa);
     return;
   }
 
-  // 100% opaque grain (only cutout antialias edge from tex.a), pure photo color * layer brightness
   vec3 col = min(tex.rgb * vBright, vec3(tex.a));
+  vec3 graphiteTarget = vec3(0.0784, 0.0941, 0.1059) * tex.a;
+  vec3 subtleCharcoal = mix(col * 0.15, graphiteTarget, 0.65);
+  col = mix(col, subtleCharcoal, darkT);
+
   gl_FragColor = vec4(col, tex.a);
 }
 `;
@@ -336,6 +413,8 @@ export class FiltrationRenderer {
       uCamCenter: gl.getUniformLocation(this.waterProg, 'uCamCenter'),
       uCamZoom: gl.getUniformLocation(this.waterProg, 'uCamZoom'),
       uWaterReveal: gl.getUniformLocation(this.waterProg, 'uWaterReveal'),
+      uCollapse: gl.getUniformLocation(this.waterProg, 'uCollapse'),
+      uReducedMotion: gl.getUniformLocation(this.waterProg, 'uReducedMotion'),
     };
 
     this.flowTex = gl.createTexture();
@@ -358,10 +437,13 @@ export class FiltrationRenderer {
       aCorner: gl.getAttribLocation(this.grainProg, 'aCorner'),
       aInstA: gl.getAttribLocation(this.grainProg, 'aInstA'),
       aInstB: gl.getAttribLocation(this.grainProg, 'aInstB'),
+      aInstFall: gl.getAttribLocation(this.grainProg, 'aInstFall'),
       uAspect: gl.getUniformLocation(this.grainProg, 'uAspect'),
       uCamCenter: gl.getUniformLocation(this.grainProg, 'uCamCenter'),
       uCamZoom: gl.getUniformLocation(this.grainProg, 'uCamZoom'),
       uBedSettle: gl.getUniformLocation(this.grainProg, 'uBedSettle'),
+      uCollapse: gl.getUniformLocation(this.grainProg, 'uCollapse'),
+      uReducedMotion: gl.getUniformLocation(this.grainProg, 'uReducedMotion'),
       uViewport: gl.getUniformLocation(this.grainProg, 'uViewport'),
       uIsShadow: gl.getUniformLocation(this.grainProg, 'uIsShadow'),
       uAtlas: gl.getUniformLocation(this.grainProg, 'uAtlas'),
@@ -411,7 +493,7 @@ export class FiltrationRenderer {
     }
 
     this.layerBuffers = bed.layers.map((layer) => {
-      const count = layer.instances.length / 8;
+      const count = layer.instances.length / 12;
       const instBuf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
       gl.bufferData(gl.ARRAY_BUFFER, layer.instances, gl.STATIC_DRAW);
@@ -442,16 +524,28 @@ export class FiltrationRenderer {
     return true;
   }
 
-  render(timeSec, cam = { x: 0.5, y: 0.5, zoom: 1.0 }, intro = { bedSettle: 1, waterReveal: 1 }) {
-    this.lastRenderArgs = [timeSec, cam, intro];
+  render(
+    timeSec,
+    cam = { x: 0.5, y: 0.5, zoom: 1.0 },
+    intro = { bedSettle: 1, waterReveal: 1 },
+    collapse = 0,
+    reducedMotion = false
+  ) {
+    this.lastRenderArgs = [timeSec, cam, intro, collapse, reducedMotion];
     if (this.mode === 'webgl') {
-      this.renderWebGL(timeSec, cam, intro);
+      this.renderWebGL(timeSec, cam, intro, collapse, reducedMotion);
     } else {
-      this.renderCanvas2D(cam, intro);
+      this.renderCanvas2D(cam, intro, collapse, reducedMotion);
     }
   }
 
-  renderWebGL(timeSec, cam, intro = { bedSettle: 1, waterReveal: 1 }) {
+  renderWebGL(
+    timeSec,
+    cam,
+    intro = { bedSettle: 1, waterReveal: 1 },
+    collapse = 0,
+    reducedMotion = false
+  ) {
     if (!this.syncViewport()) return;
     const gl = this.gl;
     const inst = this.instApi;
@@ -460,12 +554,14 @@ export class FiltrationRenderer {
     const camZ = cam.zoom ?? 1.0;
     const bedSettle = intro?.bedSettle ?? 1.0;
     const waterReveal = intro?.waterReveal ?? 1.0;
+    const collapseClamped = Math.max(0, Math.min(1, collapse));
+    const rmFlag = reducedMotion ? 1.0 : 0.0;
 
     // #F4F7F8 ice white clear background
     gl.clearColor(0.957, 0.969, 0.973, 1.0);
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    // Pass 1: Contour-Following Water
+    // Pass 1: Contour-Following Water (+ rising graphite mound backing & #14181B darken)
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this.waterProg);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.waterQuadBuf);
@@ -480,12 +576,14 @@ export class FiltrationRenderer {
     gl.uniform2f(this.waterLocs.uCamCenter, camX, camY);
     gl.uniform1f(this.waterLocs.uCamZoom, camZ);
     gl.uniform1f(this.waterLocs.uWaterReveal, waterReveal);
+    gl.uniform1f(this.waterLocs.uCollapse, collapseClamped);
+    gl.uniform1f(this.waterLocs.uReducedMotion, rmFlag);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.disableVertexAttribArray(this.waterLocs.aPos);
 
-    // Pass 2: Premultiplied-Alpha Instanced Atlas Quads (Tight 3px Contact Shadow + 100% Opaque Pure Photo Grain)
+    // Pass 2: Premultiplied-Alpha Instanced Atlas Quads
     const FSIZE = 4;
-    if (bedSettle > 0.005 && this.atlas && this.atlas.isReady()) {
+    if (this.atlas && this.atlas.isReady()) {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.useProgram(this.grainProg);
       this.atlas.bind(1);
@@ -494,6 +592,8 @@ export class FiltrationRenderer {
       gl.uniform2f(this.grainLocs.uCamCenter, camX, camY);
       gl.uniform1f(this.grainLocs.uCamZoom, camZ);
       gl.uniform1f(this.grainLocs.uBedSettle, bedSettle);
+      gl.uniform1f(this.grainLocs.uCollapse, collapseClamped);
+      gl.uniform1f(this.grainLocs.uReducedMotion, rmFlag);
       gl.uniform2f(this.grainLocs.uViewport, this.canvas.width, this.canvas.height);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, this.quadCornerBuf);
@@ -502,17 +602,20 @@ export class FiltrationRenderer {
 
       gl.enableVertexAttribArray(this.grainLocs.aInstA);
       gl.enableVertexAttribArray(this.grainLocs.aInstB);
+      gl.enableVertexAttribArray(this.grainLocs.aInstFall);
       inst.vertexAttribDivisor(this.grainLocs.aCorner, 0);
       inst.vertexAttribDivisor(this.grainLocs.aInstA, 1);
       inst.vertexAttribDivisor(this.grainLocs.aInstB, 1);
+      inst.vertexAttribDivisor(this.grainLocs.aInstFall, 1);
 
       for (let li = 0; li < this.layerBuffers.length; li++) {
         const lb = this.layerBuffers[li];
         if (lb.count === 0) continue;
 
         gl.bindBuffer(gl.ARRAY_BUFFER, lb.instBuf);
-        gl.vertexAttribPointer(this.grainLocs.aInstA, 4, gl.FLOAT, false, 8 * FSIZE, 0);
-        gl.vertexAttribPointer(this.grainLocs.aInstB, 4, gl.FLOAT, false, 8 * FSIZE, 4 * FSIZE);
+        gl.vertexAttribPointer(this.grainLocs.aInstA, 4, gl.FLOAT, false, 12 * FSIZE, 0);
+        gl.vertexAttribPointer(this.grainLocs.aInstB, 4, gl.FLOAT, false, 12 * FSIZE, 4 * FSIZE);
+        gl.vertexAttribPointer(this.grainLocs.aInstFall, 4, gl.FLOAT, false, 12 * FSIZE, 8 * FSIZE);
 
         if (lb.depth > 0.40) {
           gl.uniform1f(this.grainLocs.uIsShadow, 1.0);
@@ -525,86 +628,91 @@ export class FiltrationRenderer {
 
       inst.vertexAttribDivisor(this.grainLocs.aInstA, 0);
       inst.vertexAttribDivisor(this.grainLocs.aInstB, 0);
+      inst.vertexAttribDivisor(this.grainLocs.aInstFall, 0);
       gl.disableVertexAttribArray(this.grainLocs.aCorner);
       gl.disableVertexAttribArray(this.grainLocs.aInstA);
       gl.disableVertexAttribArray(this.grainLocs.aInstB);
+      gl.disableVertexAttribArray(this.grainLocs.aInstFall);
     }
 
-    // Pass 3: Stateful Brown Impurity Particles (standard SRC_ALPHA blend)
-    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    const tImp = Math.max(0, Math.min(1, (bedSettle - 0.15) / 0.6));
-    const impGate = tImp * tImp * (3 - 2 * tImp);
-    const imp = this.impurities;
-    const data = this.impVertexData;
-    const corners = [
-      [-1, -1],
-      [1, -1],
-      [-1, 1],
-      [1, -1],
-      [1, 1],
-      [-1, 1],
-    ];
+    // Pass 3: Stateful Brown Impurity Particles (fade cleanly as collapse starts)
+    const collapseFade = Math.max(0, 1 - collapseClamped * 12);
+    if (collapseFade > 0.01) {
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      const tImp = Math.max(0, Math.min(1, (bedSettle - 0.15) / 0.6));
+      const impGate = tImp * tImp * (3 - 2 * tImp) * collapseFade;
+      const imp = this.impurities;
+      const data = this.impVertexData;
+      const corners = [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ];
 
-    let ptr = 0;
-    for (let i = 0; i < imp.count; i++) {
-      const alpha = imp.opacity[i] * impGate;
-      if (alpha <= 0.01) continue;
+      let ptr = 0;
+      for (let i = 0; i < imp.count; i++) {
+        const alpha = imp.opacity[i] * impGate;
+        if (alpha <= 0.01) continue;
 
-      const cx = imp.x[i];
-      const cy = imp.y[i];
-      const sz = imp.size[i];
-      const ang = imp.angle[i];
-      const asp = imp.aspect[i];
-      const seed = imp.shapeSeed[i];
-      const tone = imp.tone[i];
-      const stNorm = imp.state[i] / 3.0;
+        const cx = imp.x[i];
+        const cy = imp.y[i];
+        const sz = imp.size[i];
+        const ang = imp.angle[i];
+        const asp = imp.aspect[i];
+        const seed = imp.shapeSeed[i];
+        const tone = imp.tone[i];
+        const stNorm = imp.state[i] / 3.0;
 
-      for (let c = 0; c < 6; c++) {
-        data[ptr++] = corners[c][0];
-        data[ptr++] = corners[c][1];
-        data[ptr++] = cx;
-        data[ptr++] = cy;
-        data[ptr++] = sz;
-        data[ptr++] = ang;
-        data[ptr++] = asp;
-        data[ptr++] = seed;
-        data[ptr++] = tone;
-        data[ptr++] = stNorm;
-        data[ptr++] = alpha;
+        for (let c = 0; c < 6; c++) {
+          data[ptr++] = corners[c][0];
+          data[ptr++] = corners[c][1];
+          data[ptr++] = cx;
+          data[ptr++] = cy;
+          data[ptr++] = sz;
+          data[ptr++] = ang;
+          data[ptr++] = asp;
+          data[ptr++] = seed;
+          data[ptr++] = tone;
+          data[ptr++] = stNorm;
+          data[ptr++] = alpha;
+        }
       }
-    }
 
-    const vertCount = ptr / 11;
-    if (vertCount > 0) {
-      gl.useProgram(this.impProg);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.impBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, ptr), gl.DYNAMIC_DRAW);
+      const vertCount = ptr / 11;
+      if (vertCount > 0) {
+        gl.useProgram(this.impProg);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.impBuf);
+        gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, ptr), gl.DYNAMIC_DRAW);
 
-      gl.enableVertexAttribArray(this.impLocs.aLocal);
-      gl.vertexAttribPointer(this.impLocs.aLocal, 2, gl.FLOAT, false, 11 * FSIZE, 0);
-      gl.enableVertexAttribArray(this.impLocs.aCenter);
-      gl.vertexAttribPointer(this.impLocs.aCenter, 2, gl.FLOAT, false, 11 * FSIZE, 2 * FSIZE);
-      gl.enableVertexAttribArray(this.impLocs.aSizeRot);
-      gl.vertexAttribPointer(this.impLocs.aSizeRot, 2, gl.FLOAT, false, 11 * FSIZE, 4 * FSIZE);
-      gl.enableVertexAttribArray(this.impLocs.aProps);
-      gl.vertexAttribPointer(this.impLocs.aProps, 4, gl.FLOAT, false, 11 * FSIZE, 6 * FSIZE);
-      gl.enableVertexAttribArray(this.impLocs.aAlpha);
-      gl.vertexAttribPointer(this.impLocs.aAlpha, 1, gl.FLOAT, false, 11 * FSIZE, 10 * FSIZE);
+        gl.enableVertexAttribArray(this.impLocs.aLocal);
+        gl.vertexAttribPointer(this.impLocs.aLocal, 2, gl.FLOAT, false, 11 * FSIZE, 0);
+        gl.enableVertexAttribArray(this.impLocs.aCenter);
+        gl.vertexAttribPointer(this.impLocs.aCenter, 2, gl.FLOAT, false, 11 * FSIZE, 2 * FSIZE);
+        gl.enableVertexAttribArray(this.impLocs.aSizeRot);
+        gl.vertexAttribPointer(this.impLocs.aSizeRot, 2, gl.FLOAT, false, 11 * FSIZE, 4 * FSIZE);
+        gl.enableVertexAttribArray(this.impLocs.aProps);
+        gl.vertexAttribPointer(this.impLocs.aProps, 4, gl.FLOAT, false, 11 * FSIZE, 6 * FSIZE);
+        gl.enableVertexAttribArray(this.impLocs.aAlpha);
+        gl.vertexAttribPointer(this.impLocs.aAlpha, 1, gl.FLOAT, false, 11 * FSIZE, 10 * FSIZE);
 
-      gl.uniform1f(this.impLocs.uAspect, this.bed.aspect);
-      gl.uniform2f(this.impLocs.uCamCenter, camX, camY);
-      gl.uniform1f(this.impLocs.uCamZoom, camZ);
-      gl.drawArrays(gl.TRIANGLES, 0, vertCount);
+        gl.uniform1f(this.impLocs.uAspect, this.bed.aspect);
+        gl.uniform2f(this.impLocs.uCamCenter, camX, camY);
+        gl.uniform1f(this.impLocs.uCamZoom, camZ);
+        gl.drawArrays(gl.TRIANGLES, 0, vertCount);
 
-      gl.disableVertexAttribArray(this.impLocs.aLocal);
-      gl.disableVertexAttribArray(this.impLocs.aCenter);
-      gl.disableVertexAttribArray(this.impLocs.aSizeRot);
-      gl.disableVertexAttribArray(this.impLocs.aProps);
-      gl.disableVertexAttribArray(this.impLocs.aAlpha);
+        gl.disableVertexAttribArray(this.impLocs.aLocal);
+        gl.disableVertexAttribArray(this.impLocs.aCenter);
+        gl.disableVertexAttribArray(this.impLocs.aSizeRot);
+        gl.disableVertexAttribArray(this.impLocs.aProps);
+        gl.disableVertexAttribArray(this.impLocs.aAlpha);
+      }
     }
   }
 
-  renderCanvas2D(cam, intro = { bedSettle: 1, waterReveal: 1 }) {
+  renderCanvas2D(cam, intro = { bedSettle: 1, waterReveal: 1 }, collapse = 0, reducedMotion = false) {
     const ctx = this.ctx2d;
     const w = this.canvas.width;
     const h = this.canvas.height;
@@ -614,53 +722,43 @@ export class FiltrationRenderer {
     const camY = cam.y ?? 0.5;
     const camZ = cam.zoom ?? 1.0;
     const bedSettle = intro?.bedSettle ?? 1.0;
-    const waterReveal = intro?.waterReveal ?? 1.0;
 
     ctx.save();
-    ctx.fillStyle = '#D0A256';
+    const grad = ctx.createLinearGradient(0, 0, w, 0);
+    grad.addColorStop(0.0, '#D99A3E');
+    grad.addColorStop(0.30, '#E8BC72');
+    grad.addColorStop(0.50, '#D2DBDF');
+    grad.addColorStop(0.66, '#BDE8F2');
+    grad.addColorStop(1.0, '#4FB0D0');
+    ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
-    if (waterReveal > 0.01) {
-      ctx.globalAlpha = waterReveal;
-      const grad = ctx.createLinearGradient(0, 0, w, 0);
-      grad.addColorStop(0.0, '#D99A3E');
-      grad.addColorStop(0.30, '#E8BC72');
-      grad.addColorStop(0.50, '#D2DBDF');
-      grad.addColorStop(0.66, '#BDE8F2');
-      grad.addColorStop(1.0, '#4FB0D0');
-      ctx.fillStyle = grad;
+
+    if (collapse > 0.01 && reducedMotion) {
+      ctx.fillStyle = `rgba(20, 24, 27, ${Math.min(1, collapse * 1.1).toFixed(3)})`;
       ctx.fillRect(0, 0, w, h);
-      ctx.globalAlpha = 1;
     }
 
     ctx.translate(w * 0.5, h * 0.5);
     ctx.scale(camZ, camZ);
     ctx.translate(-camX * w, -camY * h);
 
-    if (bedSettle > 0.02) {
-      const yOffset = -0.18 * (1 - bedSettle) * h;
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, bedSettle * 1.4);
-      ctx.translate(0, yOffset);
-      for (let li = 0; li < this.bed.layers.length; li++) {
-        const layer = this.bed.layers[li];
-        ctx.fillStyle = li === 0 ? 'rgba(60, 70, 74, 0.55)' : li === 1 ? '#14181B' : li === 2 ? '#1D2226' : '#262C31';
-        for (const g of layer.grains) {
-          ctx.beginPath();
-          ctx.arc(g.cx * w, g.cy * h, Math.max(1.2, g.ry * h), 0, Math.PI * 2);
-          ctx.fill();
-        }
+    for (let li = 0; li < this.bed.layers.length; li++) {
+      const layer = this.bed.layers[li];
+      ctx.fillStyle = li === 0 ? '#14181B' : li === 1 ? '#1D2226' : '#262C31';
+      for (const g of layer.grains) {
+        if (g.isExtraTop > 0.5) continue;
+        const gy = g.cy - (1 - bedSettle) * 0.4;
+        ctx.beginPath();
+        ctx.arc(g.cx * w, gy * h, Math.max(1.2, g.ry * h), 0, Math.PI * 2);
+        ctx.fill();
       }
-      ctx.restore();
     }
 
-    const imp = this.impurities;
-    for (let i = 0; i < imp.count; i++) {
-      const a = imp.opacity[i] * Math.min(1, bedSettle * 1.2);
-      if (a <= 0.01) continue;
-      ctx.beginPath();
-      ctx.arc(imp.x[i] * w, imp.y[i] * h, imp.size[i] * h * 0.7, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(92, 54, 26, ${a.toFixed(2)})`;
-      ctx.fill();
+    if (collapse > 0.01 && !reducedMotion) {
+      ctx.restore();
+      ctx.save();
+      ctx.fillStyle = `rgba(20, 24, 27, ${Math.min(1, collapse * 1.15).toFixed(3)})`;
+      ctx.fillRect(0, 0, w, h);
     }
     ctx.restore();
   }

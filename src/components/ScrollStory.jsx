@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import FiltrationCanvas from './FiltrationCanvas';
-import CarbonTransitionCanvas from './CarbonTransitionCanvas';
 import { CONTENT } from '../content';
 
 function lerp(a, b, t) {
@@ -156,7 +155,7 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
     reducedMotion ? 0 : stageEnvelope(progress, 0.77, 0.88),
     reducedMotion
       ? 0
-      : clamp01(smoothstep((progress - 0.90) / 0.03) * clamp01(1 - (rawProgress - 0.76) / 0.05)),
+      : clamp01(smoothstep((progress - 0.90) / 0.03) * clamp01(1 - (rawProgress - 0.74) / 0.05)),
   ];
 
   const stageVerticalShift = (idx) => {
@@ -183,6 +182,7 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
         <FiltrationCanvas
           cameraRef={cameraRef}
           introRef={introRef}
+          collapseRef={curtainProgressRef}
           onBedReady={handleBedReady}
         />
 
@@ -264,11 +264,6 @@ export default function ScrollStory({ introRef, uiRevealed = true, onCurtainDark
           </div>
         </div>
 
-        {/* Scroll-linked falling charcoal grains staying pinned behind #sobre */}
-        <CarbonTransitionCanvas
-          progressRef={curtainProgressRef}
-          reducedMotion={reducedMotion}
-        />
       </div>
 
       {/* Scroll distance spacer driving stages 0..5 + 1-viewport grain transition */}
