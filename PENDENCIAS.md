@@ -3,9 +3,10 @@
 Lista de informações que ainda não foram confirmadas pela empresa e estão marcadas como esboço (`src/content.js`):
 
 ## 1. Dados de contato e localização
-- [ ] **E-mail comercial** de atendimento e recebimento de orçamentos (`a confirmar`).
-- [ ] **WhatsApp / Telefone** oficial para envio direto dos pedidos (`a confirmar`).
-- [ ] **Cidade / Estado** e endereço operacional ou de retirada (`a confirmar`).
+- [x] **E-mail comercial** de atendimento e recebimento de orçamentos (`quimitrat@gmail.com`).
+- [x] **WhatsApp / Telefone comercial** oficial (`(41) 99117-0888`).
+- [x] **Cidade / Estado e abrangência**: Curitiba — PR, com entrega em todo o Brasil.
+- [ ] **Endereço físico operacional ou de retirada** (confirmar se deve aparecer no rodapé).
 - [ ] **Razão social / CNPJ** (se desejado no rodapé).
 
 ## 2. Embalagens e volumes comerciais
@@ -18,7 +19,7 @@ Lista de informações que ainda não foram confirmadas pela empresa e estão ma
   - `src/content.js` (`volume` e `quote.fields.volumePlaceholder`): seletor rápido de até `12` sacos (`25 kg` exemplo) e placeholder `"Ex.: 4 sacos (~100 kg — exemplo)"`, sugerindo pedidos menores/fracionados.
 - [ ] **Peso real das embalagens/sacos** comercializados (atualmente `25 kg` está sinalizado apenas como exemplo interativo na seção de Volume).
 - [ ] **Pedido mínimo** e faixas de volume atendidas (fracionamento padrão).
-- [ ] Opções de **retirada ou frete** / regiões atendidas (não informado).
+- [ ] Opções de **retirada ou frete** (entrega confirmada para todo o Brasil; definir modalidades e prazos).
 
 ## 3. Portfólio e especificações técnicas
 - [ ] Confirmação das **linhas efetivamente em oferta**: Granulado, Pó e Pellet.
@@ -30,8 +31,7 @@ Lista de informações que ainda não foram confirmadas pela empresa e estão ma
 - [ ] Revisão final dos textos de **Nossa história**, **Objetivo**, **Visão** e **Valores**.
 - [ ] Definição da **política de prazos** de resposta para orçamentos.
 
-## 5. Imagens provisórias — bloqueio de publicação
-- [ ] **Substituir obrigatoriamente todas as imagens provisórias de `public/provisorio/`**:
-  - `atlas-graos-v3.png` (atlas dos grãos de carvão do topo e da transição)
-  - `granulado-1600.jpg`, `po.webp` e `pellet.jpg` (fotos da seção **Linhas**)
-- [ ] Essas imagens são derivadas de referências sem licença comercial e destinam-se **apenas ao esboço local: NÃO publicar nem fazer deploy com elas**.
+## 5. Imagens provisórias — bloqueio de publicação (ATENÇÃO)
+- [ ] **OBRIGATÓRIO ANTES DE PUBLICAR**: as fotos da seção **Linhas** (`granulado-1600.jpg`, `po.webp`, `pellet.jpg`) e o **atlas de grãos do hero/transição** (`atlas-graos-v3.png`) em `public/provisorio/` **NÃO TÊM LICENÇA CONFIRMADA**.
+- [ ] Substituir todas por **fotos próprias ou licenciadas**, ou **obter autorização formal de uso** antes de qualquer deploy ou publicação.
+- [ ] Não remover `public/provisorio/` nem `referencias/` do `.gitignore` (já configurados para impedir publicação acidental).

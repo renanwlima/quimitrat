@@ -147,9 +147,9 @@ export const CONTENT = {
 
   footer: {
     contacts: [
-      { label: 'E-mail', value: 'a confirmar' },
-      { label: 'WhatsApp / Telefone', value: 'a confirmar' },
-      { label: 'Cidade / Estado', value: 'a confirmar' },
+      { label: 'E-mail', value: 'quimitrat@gmail.com', href: 'mailto:quimitrat@gmail.com' },
+      { label: 'WhatsApp (Comercial)', value: '(41) 99117-0888', href: 'https://wa.me/5541991170888' },
+      { label: 'Localização e entrega', value: 'Curitiba — PR · Entrega em todo o Brasil' },
     ],
     draftNotice: 'Esboço, informações a confirmar',
   },

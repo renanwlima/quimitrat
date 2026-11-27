@@ -637,8 +637,8 @@ button {
 
 .qm-lines-layout {
   display: grid;
-  grid-template-columns: minmax(0, 0.38fr) minmax(0, 0.62fr);
-  gap: clamp(28px, 4.5vw, 64px);
+  grid-template-columns: minmax(0, 0.36fr) minmax(0, 0.64fr);
+  gap: clamp(28px, 4vw, 64px);
   align-items: center;
 }
 
@@ -652,23 +652,22 @@ button {
 .qm-line-detail {
   margin-top: 32px;
   max-width: 42ch;
+  display: grid;
 }
 
-.qm-line-detail-copy {
-  min-height: 124px;
+.qm-line-detail-panel {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms ease;
 }
 
-@keyframes qm-fade-swap {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.qm-fade-swap {
-  animation: qm-fade-swap 0.22s ease;
+.qm-line-detail-panel.is-active {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .qm-line-name {
@@ -690,16 +689,16 @@ button {
 .qm-lines-visual {
   width: 100%;
   display: flex;
-  justify-content: center;
-  align-items: flex-end;
+  justify-content: flex-end;
+  align-items: center;
 }
 
 .qm-lines-photo-stage {
   position: relative;
   width: 100%;
-  max-width: 600px;
-  height: clamp(250px, 34vw, 370px);
-  margin: 0 auto;
+  max-width: 820px;
+  height: clamp(320px, 35vw, 528px);
+  margin: 0;
   overflow: visible;
   background: transparent;
 }
@@ -707,10 +706,10 @@ button {
 .qm-lines-ground-shadow {
   position: absolute;
   left: 50%;
-  bottom: 16px;
+  bottom: 14px;
   transform: translateX(-50%);
-  width: 76%;
-  height: 34px;
+  width: 72%;
+  height: 38px;
   border-radius: 50%;
   background: radial-gradient(
     ellipse at center,
@@ -726,20 +725,18 @@ button {
 .qm-lines-photo {
   position: absolute;
   left: 50%;
-  bottom: 24px;
+  bottom: 22px;
   width: 100%;
   height: auto;
-  max-height: 350px;
+  max-height: calc(100% - 24px);
   object-fit: contain;
   object-position: bottom center;
   mix-blend-mode: multiply;
   filter: brightness(1.04) contrast(1.06);
   opacity: 0;
-  transform: translate(-50%, 10px);
-  transition:
-    opacity 350ms ease,
-    transform 350ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: opacity, transform;
+  transform: translate(-50%, 0);
+  transition: opacity 180ms ease;
+  will-change: opacity;
   pointer-events: none;
   z-index: 1;
 }
@@ -751,33 +748,18 @@ button {
 }
 
 .qm-lines-photo--granulado {
-  max-width: min(100%, 585px);
-  max-height: 350px;
+  max-width: min(100%, 820px);
   bottom: 22px;
 }
 
 .qm-lines-photo--po {
-  max-width: min(100%, 585px);
-  max-height: 350px;
+  max-width: min(100%, 680px);
   bottom: 22px;
 }
 
 .qm-lines-photo--pellet {
-  max-width: min(100%, 585px);
-  max-height: 350px;
+  max-width: min(100%, 680px);
   bottom: 24px;
-}
-
-.qm-lines-provisional-tag {
-  position: absolute;
-  right: 4px;
-  bottom: 0;
-  font-size: 0.74rem;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  color: rgba(20, 24, 27, 0.48);
-  pointer-events: none;
-  z-index: 3;
 }
 
 /* d) Aplicações — deep petrol blue #0E3440, light text */
@@ -1146,9 +1128,14 @@ button {
     transition: none;
   }
 
-  .qm-lines-photo {
+  .qm-lines-photo,
+  .qm-line-detail-panel {
     transform: translate(-50%, 0);
-    transition: opacity 150ms ease;
+    transition: none;
+  }
+
+  .qm-line-detail-panel {
+    transform: none;
   }
 }
 
@@ -1162,9 +1149,14 @@ button {
     grid-template-columns: 1fr;
   }
 
+  .qm-lines-visual {
+    justify-content: center;
+  }
+
   .qm-lines-photo-stage {
-    height: clamp(220px, 56vw, 340px);
-    max-width: 560px;
+    height: clamp(240px, 58vw, 380px);
+    max-width: 580px;
+    margin: 0 auto;
   }
 
   .qm-sacks-grid {

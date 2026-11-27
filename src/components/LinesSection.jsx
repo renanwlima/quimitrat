@@ -37,10 +37,18 @@ export default function LinesSection({ selectedLine, onSelectLine, onUseInQuote 
     });
   }, []);
 
-  const handleApplyToQuote = () => {
-    if (onUseInQuote) onUseInQuote(activeItem.id);
+  const handleApplyToQuote = (lineId) => {
+    if (onUseInQuote) onUseInQuote(lineId);
     const target = document.getElementById('orcamento');
-    if (target) target.scrollIntoView({ behavior: 'smooth' });
+    if (!target) return;
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!reduced && window.__lenis) {
+      window.__lenis.scrollTo(target, { duration: 1.0 });
+    } else {
+      target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
+    }
   };
 
   return (
@@ -62,8 +70,9 @@ export default function LinesSection({ selectedLine, onSelectLine, onUseInQuote 
                     aria-selected={isSelected}
                     className={`qm-pill-choice ${isSelected ? 'is-active' : ''}`}
                     onClick={() => {
-                      if (item.id === activeItem.id) return;
-                      onSelectLine(item.id);
+                      if (item.id !== activeItem.id) {
+                        onSelectLine(item.id);
+                      }
                     }}
                   >
                     {item.name}
@@ -73,18 +82,32 @@ export default function LinesSection({ selectedLine, onSelectLine, onUseInQuote 
             </div>
 
             <div className="qm-line-detail">
-              <div key={activeItem.id} className="qm-line-detail-copy qm-fade-swap">
-                <h3 className="qm-line-name">{activeItem.name}</h3>
-                <p className="qm-line-summary">{activeItem.summary}</p>
-              </div>
-              <button type="button" className="qm-pill-cta" onClick={handleApplyToQuote}>
-                {activeItem.useLabel}
-              </button>
+              {lines.items.map((item) => {
+                const isActive = item.id === activeItem.id;
+                return (
+                  <div
+                    key={item.id}
+                    aria-hidden={!isActive}
+                    className={`qm-line-detail-panel${isActive ? ' is-active' : ''}`}
+                  >
+                    <h3 className="qm-line-name">{item.name}</h3>
+                    <p className="qm-line-summary">{item.summary}</p>
+                    <button
+                      type="button"
+                      className="qm-pill-cta"
+                      tabIndex={isActive ? 0 : -1}
+                      onClick={() => handleApplyToQuote(item.id)}
+                    >
+                      {item.useLabel}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
           <div className="qm-lines-visual">
-            <figure className="qm-lines-photo-stage">
+            <div className="qm-lines-photo-stage">
               <div className="qm-lines-ground-shadow" aria-hidden="true" />
               {lines.items.map((item) => {
                 const photo = PROVISIONAL_PHOTOS[item.id];
@@ -103,8 +126,7 @@ export default function LinesSection({ selectedLine, onSelectLine, onUseInQuote 
                   />
                 );
               })}
-              <figcaption className="qm-lines-provisional-tag">Foto provisória</figcaption>
-            </figure>
+            </div>
           </div>
         </div>
       </div>

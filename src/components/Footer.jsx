@@ -12,7 +12,18 @@ export default function Footer() {
             {footer.contacts.map((c) => (
               <div key={c.label} className="qm-footer-contact-item">
                 <span className="qm-footer-contact-label">{c.label}</span>
-                <span className="qm-footer-contact-value">{c.value}</span>
+                {c.href ? (
+                  <a
+                    href={c.href}
+                    className="qm-footer-contact-value"
+                    target={c.href.startsWith('http') ? '_blank' : undefined}
+                    rel={c.href.startsWith('http') ? 'noreferrer' : undefined}
+                  >
+                    {c.value}
+                  </a>
+                ) : (
+                  <span className="qm-footer-contact-value">{c.value}</span>
+                )}
               </div>
             ))}
           </div>
