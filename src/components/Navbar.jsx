@@ -1,13 +1,142 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CONTENT } from '../content';
+import { PORTRAIT_MEDIA_QUERY } from '../webgl/grainBed';
 
 export default function Navbar({ visible = true, theme = 'light' }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const wrapperRef = useRef(null);
+  const lastScrollY = useRef(0);
+  const mobileAnchorY = useRef(0);
+  const mobileDirRef = useRef('down');
+  const mobileDockedRef = useRef(false);
+  const hideTimerRef = useRef(null);
   const { brand, nav } = CONTENT;
   const isDark = theme === 'dark';
 
+  // Wyllex Page pattern: keep portrait navbar non-fixed by default so iOS 26 Safari scrolls
+  // edge-to-edge behind the URL pill, docking as a <80vw floating pill only on scroll up
+  useEffect(() => {
+    const portraitQuery = window.matchMedia(PORTRAIT_MEDIA_QUERY);
+    let ticking = false;
+
+    const clearMobileDock = (immediate = false) => {
+      const wrapper = wrapperRef.current;
+      if (!wrapper) return;
+
+      if (hideTimerRef.current) {
+        window.clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+
+      if (immediate || !mobileDockedRef.current) {
+        mobileDockedRef.current = false;
+        delete wrapper.dataset.mobileDocked;
+        delete wrapper.dataset.mobileHiding;
+        return;
+      }
+
+      mobileDockedRef.current = false;
+      wrapper.dataset.mobileHiding = 'true';
+      hideTimerRef.current = window.setTimeout(() => {
+        if (wrapperRef.current && !mobileDockedRef.current) {
+          delete wrapperRef.current.dataset.mobileDocked;
+          delete wrapperRef.current.dataset.mobileHiding;
+        }
+        hideTimerRef.current = null;
+      }, 200);
+    };
+
+    const dockMobileNav = () => {
+      const wrapper = wrapperRef.current;
+      if (!wrapper) return;
+
+      if (hideTimerRef.current) {
+        window.clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+
+      mobileDockedRef.current = true;
+      delete wrapper.dataset.mobileHiding;
+      wrapper.dataset.mobileDocked = 'true';
+    };
+
+    const evaluateScroll = () => {
+      const currentY = Math.max(0, window.scrollY);
+      const delta = currentY - lastScrollY.current;
+      const isPortrait = portraitQuery.matches;
+
+      if (!isPortrait) {
+        clearMobileDock(true);
+        lastScrollY.current = currentY;
+        return;
+      }
+
+      const maxScroll = Math.max(
+        0,
+        document.documentElement.scrollHeight - window.innerHeight
+      );
+      const nearBottom = maxScroll > 0 && currentY >= maxScroll - 96;
+
+      if (currentY <= 12) {
+        clearMobileDock(true);
+        mobileDirRef.current = 'down';
+        mobileAnchorY.current = currentY;
+      } else if (!menuOpen) {
+        if (delta > 0) {
+          if (mobileDirRef.current !== 'down') {
+            mobileDirRef.current = 'down';
+            mobileAnchorY.current = lastScrollY.current;
+          }
+          if (mobileDockedRef.current && currentY - mobileAnchorY.current > 14) {
+            clearMobileDock(false);
+          }
+        } else if (delta < 0 && !nearBottom) {
+          if (mobileDirRef.current !== 'up') {
+            mobileDirRef.current = 'up';
+            mobileAnchorY.current = lastScrollY.current;
+          }
+          if (
+            !mobileDockedRef.current &&
+            currentY >= 64 &&
+            mobileAnchorY.current - currentY > 14
+          ) {
+            dockMobileNav();
+          }
+        }
+      }
+
+      lastScrollY.current = currentY;
+    };
+
+    const handleScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(() => {
+        evaluateScroll();
+        ticking = false;
+      });
+    };
+
+    evaluateScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleScroll, { passive: true });
+    window.addEventListener('orientationchange', evaluateScroll, { passive: true });
+    portraitQuery.addEventListener('change', evaluateScroll);
+    return () => {
+      if (hideTimerRef.current) {
+        window.clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleScroll);
+      window.removeEventListener('orientationchange', evaluateScroll);
+      portraitQuery.removeEventListener('change', evaluateScroll);
+    };
+  }, [menuOpen]);
+
   return (
     <div
+      ref={wrapperRef}
       className={`qm-nav-wrap ${visible ? '' : 'qm-nav-wrap--hidden'} ${
         isDark ? 'qm-nav-wrap--dark' : ''
       }`}
