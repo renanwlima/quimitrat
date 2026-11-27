@@ -149,6 +149,7 @@ button {
 }
 
 .qm-nav-link {
+  position: relative;
   font-size: 0.88rem;
   font-weight: 500;
   color: var(--graphite);
@@ -158,12 +159,31 @@ button {
   white-space: nowrap;
 }
 
-.qm-nav-link:hover {
-  opacity: 0.72;
+.qm-nav-link::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 999px;
+  background-color: var(--graphite);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+}
+
+.qm-nav-link:hover::after,
+.qm-nav-link:focus-visible::after {
+  transform: scaleX(1);
 }
 
 .qm-nav-wrap--dark .qm-nav-link {
   color: rgba(244, 247, 248, 0.94);
+}
+
+.qm-nav-wrap--dark .qm-nav-link::after {
+  background-color: var(--accent-water);
 }
 
 .qm-nav-wrap--dark .qm-nav-link:hover {
@@ -1133,11 +1153,6 @@ button {
   display: block;
 }
 
-.qm-draft-notice {
-  font-size: 0.84rem;
-  color: rgba(244, 247, 248, 0.65);
-}
-
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -1167,6 +1182,7 @@ button {
   .qm-nav-wrap,
   .qm-nav-wrap[data-mobile-docked='true'],
   .qm-nav-float,
+  .qm-nav-link::after,
   .qm-mobile-backdrop,
   .qm-mobile-drawer,
   .qm-hero-scrim,

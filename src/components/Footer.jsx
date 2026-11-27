@@ -48,7 +48,6 @@ export default function Footer() {
             loading="lazy"
             decoding="async"
           />
-          <p className="qm-draft-notice">{footer.draftNotice}</p>
         </div>
       </div>
     </footer>

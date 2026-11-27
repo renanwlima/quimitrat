@@ -1,6 +1,5 @@
 export const CONTENT = {
   brand: 'Quimitrat',
-  draftNotice: 'Esboço, informações a confirmar',
 
   nav: {
     links: [
@@ -151,6 +150,5 @@ export const CONTENT = {
       { label: 'WhatsApp (Comercial)', value: '(41) 99117-0888', href: 'https://wa.me/5541991170888' },
       { label: 'Localização e entrega', value: 'Curitiba — PR · Entrega em todo o Brasil' },
     ],
-    draftNotice: 'Esboço, informações a confirmar',
   },
 };
