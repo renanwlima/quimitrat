@@ -38,14 +38,15 @@ export default function App() {
   const introFinishedRef = useRef(shouldSkipIntro());
   const handleAtlasReady = useCallback(() => setAtlasReady(true), []);
 
-  // Lenis smooth page scroll matching Wyllex Group, disabled when prefers-reduced-motion is active
+  // Lenis smooth wheel scrolling only on desktop fine pointers; touch devices keep native momentum scroll
   useEffect(() => {
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const finePointerQuery = window.matchMedia('(pointer: fine)');
     let lenis = null;
     let rafId = null;
 
     const startLenis = () => {
-      if (lenis || motionQuery.matches) return;
+      if (lenis || motionQuery.matches || !finePointerQuery.matches) return;
       lenis = new Lenis({
         lerp: 0.1,
         smoothWheel: true,
@@ -75,16 +76,18 @@ export default function App() {
       }
     };
 
-    const onMotionChange = (e) => {
-      if (e.matches) stopLenis();
+    const syncLenis = () => {
+      if (motionQuery.matches || !finePointerQuery.matches) stopLenis();
       else startLenis();
     };
 
-    startLenis();
-    motionQuery.addEventListener('change', onMotionChange);
+    syncLenis();
+    motionQuery.addEventListener('change', syncLenis);
+    finePointerQuery.addEventListener('change', syncLenis);
 
     return () => {
-      motionQuery.removeEventListener('change', onMotionChange);
+      motionQuery.removeEventListener('change', syncLenis);
+      finePointerQuery.removeEventListener('change', syncLenis);
       stopLenis();
     };
   }, []);
@@ -209,10 +212,9 @@ export default function App() {
         }
       }
       if (!hit || hit.id === 'topo') {
-        const { curtainDark, cleanWaterBase } = heroChromeRef.current;
-        if (curtainDark) bg = '#14181B';
-        else if (cleanWaterBase) bg = '#4FB0D0';
-        else bg = '#D99A3E';
+        const { curtainDark } = heroChromeRef.current;
+        // Top Safari address bar always borders the amber upper zone until the dark collapse curtain closes
+        bg = curtainDark ? '#14181B' : '#D99A3E';
       } else if (
         hit.id === 'sobre' ||
         hit.classList.contains('qm-section--purpose') ||

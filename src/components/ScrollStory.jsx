@@ -39,10 +39,13 @@ export default function ScrollStory({
   const curtainProgressRef = useRef(0);
   const lastCurtainDarkRef = useRef(false);
   const lastCleanBaseRef = useRef(false);
+  const lastRawPRef = useRef(-1);
+  const lastStoryPRef = useRef(-1);
   const { hero } = CONTENT;
 
   const [rawProgress, setRawProgress] = useState(0);
   const [progress, setProgress] = useState(0);
+  const [isCurtainDark, setIsCurtainDark] = useState(false);
   const [isPortrait, setIsPortrait] = useState(() =>
     typeof window !== 'undefined' ? window.matchMedia(PORTRAIT_MEDIA_QUERY).matches : false
   );
@@ -90,9 +93,9 @@ export default function ScrollStory({
             { p: 0.31, x: 0.5, y: 0.45, zoom: 1.0 },
             { p: 0.50, x: 0.5, y: 0.45, zoom: 1.0 },
             { p: 0.67, x: 0.5, y: 0.45, zoom: 1.0 },
-            { p: 0.76, x: 0.5, y: 0.90, zoom: 1.0 },
-            { p: 0.89, x: 0.5, y: 0.90, zoom: 1.0 },
-            { p: 1.0, x: 0.5, y: 0.90, zoom: 1.0 },
+            { p: 0.76, x: 0.5, y: 0.96, zoom: 1.0 },
+            { p: 0.89, x: 0.5, y: 0.96, zoom: 1.0 },
+            { p: 1.0, x: 0.5, y: 0.96, zoom: 1.0 },
           ]
         : isNarrowLandscape
           ? [
@@ -153,6 +156,7 @@ export default function ScrollStory({
       const curtainDark = curtainP > 0.55;
       if (curtainDark !== lastCurtainDarkRef.current) {
         lastCurtainDarkRef.current = curtainDark;
+        setIsCurtainDark(curtainDark);
         if (onCurtainDarkChange) onCurtainDarkChange(curtainDark);
       }
 
@@ -168,8 +172,17 @@ export default function ScrollStory({
         });
       }
 
-      setRawProgress(rawP);
-      setProgress(storyP);
+      if (
+        rawP === 0 ||
+        rawP === 1 ||
+        Math.abs(rawP - lastRawPRef.current) >= 0.002 ||
+        Math.abs(storyP - lastStoryPRef.current) >= 0.002
+      ) {
+        lastRawPRef.current = rawP;
+        lastStoryPRef.current = storyP;
+        setRawProgress(rawP);
+        setProgress(storyP);
+      }
       computeCameraFromProgress(storyP, portraitNow);
     };
 
@@ -207,7 +220,9 @@ export default function ScrollStory({
   // Stage opacity envelopes: hero reacts continuously from scroll progress = 0; stages appear once bed settles
   const heroScrollOpacity = reducedMotion ? (progress < 0.08 ? 1 : 0) : clamp01(1 - progress / 0.065);
   const heroOpacity = uiRevealed ? heroScrollOpacity : 0;
-  const heroTranslateY = !uiRevealed ? 10 : -Math.min(1, progress / 0.065) * 24;
+  const heroTranslateY = !uiRevealed
+    ? 10
+    : -Math.min(1, progress / 0.065) * (isPortrait ? 6 : 24);
 
   const stageOpacities = [
     heroOpacity,
@@ -233,6 +248,7 @@ export default function ScrollStory({
     <div
       ref={trackRef}
       className={`qm-story-track${isPortrait ? ' qm-story-track--portrait' : ''}`}
+      style={isPortrait ? { backgroundColor: isCurtainDark ? '#14181B' : '#D99A3E' } : undefined}
       id="topo"
       data-nav-theme="light"
     >

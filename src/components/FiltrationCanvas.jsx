@@ -29,8 +29,9 @@ export default function FiltrationCanvas({
       const cssH = Math.max(200, Math.round(height));
       const isPortrait = portraitQuery.matches;
       const isMobile = cssW < 768;
-      // Cap devicePixelRatio at 2 across mobile and desktop
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      // Cap DPR at 1.5 on portrait phones for smooth 60fps fill-rate, and <= 2 everywhere else
+      const dprMax = isPortrait && cssW < 600 ? 1.5 : 2;
+      const dpr = Math.min(window.devicePixelRatio || 1, dprMax);
       return {
         cssW,
         cssH,

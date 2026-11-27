@@ -679,7 +679,8 @@ export class FiltrationRenderer {
         gl.vertexAttribPointer(this.grainLocs.aInstB, 4, gl.FLOAT, false, 12 * FSIZE, 4 * FSIZE);
         gl.vertexAttribPointer(this.grainLocs.aInstFall, 4, gl.FLOAT, false, 12 * FSIZE, 8 * FSIZE);
 
-        if (lb.depth > 0.40) {
+        const shadowMinDepth = this.bed?.isPortrait ? 0.80 : 0.40;
+        if (lb.depth > shadowMinDepth) {
           gl.uniform1f(this.grainLocs.uIsShadow, 1.0);
           inst.drawArraysInstanced(gl.TRIANGLES, 0, 6, lb.count);
         }

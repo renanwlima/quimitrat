@@ -214,11 +214,11 @@ function buildPortraitGrainBed(aspect, viewportH, viewportW, variant) {
 
   // Reduced counts tailored for smooth 60fps portrait mobile & portrait tablet with closed core
   const layer0 = packHorizontalLayer(
-    isTabletPortrait ? 66 : 46,
-    isTabletPortrait ? 16 : 13,
+    isTabletPortrait ? 70 : 50,
+    isTabletPortrait ? 17 : 14,
     0.012,
     0.50,
-    ryMin * 1.15
+    ryMin * 1.25
   );
   const layer1 = packHorizontalLayer(
     isTabletPortrait ? 54 : 38,
