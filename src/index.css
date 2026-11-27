@@ -113,16 +113,33 @@ button {
 }
 
 .qm-brand {
-  font-weight: 600;
-  font-size: 1.05rem;
-  letter-spacing: -0.025em;
-  color: var(--graphite);
-  white-space: nowrap;
-  transition: color 0.25s ease;
+  display: inline-grid;
+  align-items: center;
+  flex-shrink: 0;
 }
 
-.qm-nav-wrap--dark .qm-brand {
-  color: #FFFFFF;
+.qm-brand-logo {
+  grid-area: 1 / 1;
+  height: 28px;
+  width: auto;
+  display: block;
+  transition: opacity 0.25s ease;
+}
+
+.qm-brand-logo--light {
+  opacity: 1;
+}
+
+.qm-brand-logo--dark {
+  opacity: 0;
+}
+
+.qm-nav-wrap--dark .qm-brand-logo--light {
+  opacity: 0;
+}
+
+.qm-nav-wrap--dark .qm-brand-logo--dark {
+  opacity: 1;
 }
 
 .qm-nav-desktop {
@@ -1080,12 +1097,11 @@ button {
   gap: 16px;
 }
 
-.qm-footer-wordmark {
-  font-weight: 600;
-  font-size: clamp(3rem, 11vw, 8.5rem);
-  line-height: 0.92;
-  letter-spacing: -0.04em;
-  color: var(--ice);
+.qm-footer-logo {
+  height: clamp(36px, 5.6vw, 72px);
+  width: auto;
+  max-width: 100%;
+  display: block;
 }
 
 .qm-draft-notice {
@@ -1278,8 +1294,12 @@ button {
     gap: 6px;
   }
 
-  .qm-nav-wrap[data-mobile-docked='true'] .qm-brand {
-    font-size: 0.94rem;
+  .qm-brand-logo {
+    height: 24px;
+  }
+
+  .qm-nav-wrap[data-mobile-docked='true'] .qm-brand-logo {
+    height: 19px;
   }
 
   .qm-nav-wrap[data-mobile-docked='true'] .qm-pill-cta {
@@ -1415,8 +1435,8 @@ button {
     padding-bottom: max(28px, calc(24px + env(safe-area-inset-bottom, 0px)));
   }
 
-  .qm-footer-wordmark {
-    font-size: clamp(2.5rem, 11vw, 6.5rem);
+  .qm-footer-logo {
+    height: clamp(34px, 10vw, 52px);
     max-width: 100%;
   }
 }

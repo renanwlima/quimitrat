@@ -142,8 +142,18 @@ export default function Navbar({ visible = true, theme = 'light' }) {
       }`}
     >
       <header className="qm-nav-float">
-        <a href="#topo" className="qm-brand">
-          {brand}
+        <a href="#topo" className="qm-brand" aria-label={`${brand} — início`}>
+          <img
+            src="/logo/quimitrat-horizontal-light.png"
+            alt={brand}
+            className="qm-brand-logo qm-brand-logo--light"
+          />
+          <img
+            src="/logo/quimitrat-horizontal-dark.png"
+            alt=""
+            aria-hidden="true"
+            className="qm-brand-logo qm-brand-logo--dark"
+          />
         </a>
 
         <nav className="qm-nav-desktop" aria-label="Navegação principal">

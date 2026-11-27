@@ -41,7 +41,13 @@ export default function Footer() {
         </div>
 
         <div className="qm-footer-bottom">
-          <p className="qm-footer-wordmark">{brand}</p>
+          <img
+            src="/logo/quimitrat-horizontal-dark.png"
+            alt={brand}
+            className="qm-footer-logo"
+            loading="lazy"
+            decoding="async"
+          />
           <p className="qm-draft-notice">{footer.draftNotice}</p>
         </div>
       </div>

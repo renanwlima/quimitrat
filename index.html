@@ -9,11 +9,33 @@
       content="Quimitrat — Carvão ativado em volumes menores para sua operação."
     />
     <title>Quimitrat — Carvão Ativado</title>
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%2314181B'/%3E%3Ccircle cx='32' cy='32' r='13' fill='%23BFE3E8'/%3E%3C/svg%3E"
-    />
+    <link rel="icon" type="image/png" href="/logo/favicon-dark.png?v=3" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" href="/logo/favicon-light.png?v=3" media="(prefers-color-scheme: light)" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/logo/apple-touch-icon.png" />
+    <script>
+      (function () {
+        var mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+        function syncFavicon(isDark) {
+          var icons = document.querySelectorAll('link[rel="icon"]');
+          for (var i = 0; i < icons.length; i += 1) {
+            icons[i].parentNode.removeChild(icons[i]);
+          }
+          var link = document.createElement('link');
+          link.rel = 'icon';
+          link.type = 'image/png';
+          link.href = isDark ? '/logo/favicon-dark.png?v=3' : '/logo/favicon-light.png?v=3';
+          document.head.appendChild(link);
+        }
+        if (mq) {
+          syncFavicon(mq.matches);
+          if (mq.addEventListener) {
+            mq.addEventListener('change', function (e) { syncFavicon(e.matches); });
+          } else if (mq.addListener) {
+            mq.addListener(function (e) { syncFavicon(e.matches); });
+          }
+        }
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
