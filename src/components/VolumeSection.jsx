@@ -1,9 +1,16 @@
 import React from 'react';
 import { CONTENT } from '../content';
+import { scrollToSection } from '../utils/navigation';
 
-export default function VolumeSection({ sackCount, onChangeSackCount, onSendToQuote }) {
+export default function VolumeSection({
+  sackCount,
+  sackWeightKg = 25,
+  onChangeSackWeight,
+  onChangeSackCount,
+  onSendToQuote,
+}) {
   const { volume } = CONTENT;
-  const weightKg = sackCount * volume.exampleWeightKg;
+  const weightKg = sackCount * sackWeightKg;
   const sackLabel = sackCount === 1 ? volume.summarySackSingular : volume.summarySackPlural;
 
   const sacks = Array.from({ length: volume.maxQuickSacks }, (_, idx) => idx + 1);
@@ -18,8 +25,7 @@ export default function VolumeSection({ sackCount, onChangeSackCount, onSendToQu
 
   const handleGoToQuote = () => {
     if (onSendToQuote) onSendToQuote(sackCount > 0 ? sackCount : 1);
-    const target = document.getElementById('orcamento');
-    if (target) target.scrollIntoView({ behavior: 'smooth' });
+    scrollToSection('orcamento', { push: true });
   };
 
   return (
@@ -30,16 +36,35 @@ export default function VolumeSection({ sackCount, onChangeSackCount, onSendToQu
             <h2 className="qm-section-title">{volume.title}</h2>
             <p className="qm-section-sub">{volume.subtitle}</p>
 
+            <div className="qm-volume-weight-picker">
+              <span className="qm-field-label">{volume.weightSelectorLabel}</span>
+              <div className="qm-pill-group" role="radiogroup" aria-label={volume.weightSelectorLabel}>
+                {volume.weightOptionsKg.map((kg) => {
+                  const active = kg === sackWeightKg;
+                  return (
+                    <button
+                      key={kg}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={`qm-pill-choice ${active ? 'is-active' : ''}`}
+                      onClick={() => onChangeSackWeight && onChangeSackWeight(kg)}
+                    >
+                      Saco de {kg} kg
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="qm-volume-readout" aria-live="polite">
               <span className="qm-volume-count">
                 {sackCount} {sackLabel}
               </span>
-              <span className="qm-volume-kg">
-                {weightKg} kg ({volume.exampleTag})
-              </span>
+              <span className="qm-volume-kg">{weightKg} kg</span>
             </div>
 
-            <p className="qm-volume-note">{volume.exampleNote}</p>
+            <p className="qm-volume-note">{volume.note}</p>
 
             <div className="qm-volume-actions">
               <button
@@ -71,17 +96,19 @@ export default function VolumeSection({ sackCount, onChangeSackCount, onSendToQu
           <div className="qm-sacks-grid" role="group" aria-label="Selecionar quantidade de sacos">
             {sacks.map((num) => {
               const isSelected = num <= sackCount;
+              const unitLabel = num === 1 ? volume.summarySackSingular : volume.summarySackPlural;
               return (
                 <button
                   key={num}
                   type="button"
                   aria-pressed={isSelected}
+                  aria-label={`${num} ${unitLabel} de ${sackWeightKg} kg (${num * sackWeightKg} kg)`}
                   className={`qm-sack-btn ${isSelected ? 'is-selected' : ''}`}
                   onClick={() => handleToggleSack(num)}
                 >
                   <span className="qm-sack-ear" aria-hidden="true" />
-                  <span className="qm-sack-kg">{volume.exampleWeightKg} kg</span>
-                  <span className="qm-sack-ex">{volume.exampleTag}</span>
+                  <span className="qm-sack-kg">{sackWeightKg} kg</span>
+                  <span className="qm-sack-ex">{volume.sackUnitLabel}</span>
                 </button>
               );
             })}

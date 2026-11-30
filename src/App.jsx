@@ -10,6 +10,7 @@ import VolumeSection from './components/VolumeSection';
 import QuoteSection from './components/QuoteSection';
 import Footer from './components/Footer';
 import { isPortraitViewport } from './webgl/grainBed';
+import { getSectionFromLocation, scrollToSection } from './utils/navigation';
 
 const MemoNavbar = React.memo(Navbar);
 const MemoScrollStory = React.memo(ScrollStory);
@@ -22,13 +23,16 @@ const MemoFooter = React.memo(Footer);
 export default function App() {
   const [selectedLine, setSelectedLine] = useState('granulado');
   const [sackCount, setSackCount] = useState(4);
+  const [sackWeightKg, setSackWeightKg] = useState(25);
   const [navTheme, setNavTheme] = useState('light');
   const curtainDarkRef = useRef(false);
   const heroChromeRef = useRef({ curtainDark: false, cleanWaterBase: false, isPortrait: false });
 
   const shouldSkipIntro = () =>
     typeof window !== 'undefined' &&
-    (window.matchMedia('(prefers-reduced-motion: reduce)').matches || window.scrollY > 2);
+    (window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      window.scrollY > 2 ||
+      Boolean(getSectionFromLocation()));
 
   const introRef = useRef(
     shouldSkipIntro() ? { bedSettle: 1, waterReveal: 1 } : { bedSettle: 0, waterReveal: 1 }
@@ -52,7 +56,7 @@ export default function App() {
         smoothWheel: true,
         wheelMultiplier: 1.1,
         touchMultiplier: 1.5,
-        anchors: true,
+        anchors: false,
       });
       window.__lenis = lenis;
       const raf = (time) => {
@@ -257,13 +261,41 @@ export default function App() {
     window.addEventListener('resize', updateNavThemeFromViewport, { passive: true });
     window.addEventListener('orientationchange', updateNavThemeFromViewport, { passive: true });
     window.addEventListener('hashchange', updateNavThemeFromViewport, { passive: true });
+    window.addEventListener('popstate', updateNavThemeFromViewport, { passive: true });
     return () => {
       window.removeEventListener('scroll', updateNavThemeFromViewport);
       window.removeEventListener('resize', updateNavThemeFromViewport);
       window.removeEventListener('orientationchange', updateNavThemeFromViewport);
       window.removeEventListener('hashchange', updateNavThemeFromViewport);
+      window.removeEventListener('popstate', updateNavThemeFromViewport);
     };
   }, [updateNavThemeFromViewport]);
+
+  useEffect(() => {
+    const initialSection = getSectionFromLocation();
+    if (window.location.hash) {
+      const normalizedUrl = initialSection ? `/${initialSection}` : '/';
+      window.history.replaceState(null, '', normalizedUrl);
+    }
+
+    let rafId = 0;
+    if (initialSection) {
+      rafId = window.requestAnimationFrame(() => {
+        scrollToSection(initialSection, { push: false, instant: true });
+      });
+    }
+
+    const handlePopState = () => {
+      const section = getSectionFromLocation();
+      scrollToSection(section || 'topo', { push: false });
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, []);
 
   const handleSelectLine = useCallback((id) => {
     setSelectedLine((prev) => (prev === id ? prev : id));
@@ -291,6 +323,8 @@ export default function App() {
         <MemoApplicationsSection />
         <MemoVolumeSection
           sackCount={sackCount}
+          sackWeightKg={sackWeightKg}
+          onChangeSackWeight={setSackWeightKg}
           onChangeSackCount={setSackCount}
           onSendToQuote={setSackCount}
         />
@@ -298,6 +332,7 @@ export default function App() {
           selectedLine={selectedLine}
           onSelectLine={handleSelectLine}
           sackCount={sackCount}
+          sackWeightKg={sackWeightKg}
         />
       </main>
       <MemoFooter />

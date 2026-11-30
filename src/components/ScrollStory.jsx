@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import FiltrationCanvas from './FiltrationCanvas';
 import { CONTENT } from '../content';
 import { PORTRAIT_MEDIA_QUERY } from '../webgl/grainBed';
+import { handleSectionLinkClick, scrollToSection } from '../utils/navigation';
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
@@ -197,13 +198,7 @@ export default function ScrollStory({
   }, [onCurtainDarkChange, onHeroChromeChange]);
 
   const scrollToQuote = () => {
-    const target = document.getElementById('orcamento');
-    if (!target) return;
-    if (!reducedMotion && window.__lenis) {
-      window.__lenis.scrollTo(target, { duration: 1.0 });
-    } else {
-      target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth' });
-    }
+    scrollToSection('orcamento', { push: true });
   };
 
   // Desktop scroll caption envelopes
@@ -380,7 +375,11 @@ export default function ScrollStory({
           ))}
           <div className="qm-reduced-step">
             <p style={{ marginBottom: '16px' }}>{hero.stages[4]}</p>
-            <a href="#orcamento" className="qm-pill-cta">
+            <a
+              href="/orcamento"
+              className="qm-pill-cta"
+              onClick={(e) => handleSectionLinkClick(e, 'orcamento')}
+            >
               {hero.cta}
             </a>
           </div>

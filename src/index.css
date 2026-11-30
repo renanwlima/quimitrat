@@ -57,15 +57,21 @@ button {
   cursor: pointer;
 }
 
-:focus-visible {
-  outline: 2px solid var(--graphite);
-  outline-offset: 3px;
+:focus {
+  outline: none;
 }
 
-[data-nav-theme="dark"] :focus-visible,
-.qm-nav-wrap--dark :focus-visible {
-  outline: 2px solid var(--accent-water);
-  outline-offset: 3px;
+:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(126, 196, 220, 0.45);
+}
+
+.qm-nav-wrap :focus,
+.qm-nav-wrap :focus-visible,
+.qm-footer-link:focus,
+.qm-footer-link:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 /* ==========================================================================
@@ -837,7 +843,16 @@ button {
 }
 
 .qm-apps-head {
-  max-width: 560px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 40px;
+}
+
+.qm-apps-head .qm-section-sub--light {
+  margin-top: 0;
+  max-width: 44ch;
 }
 
 .qm-apps-rows {
@@ -847,10 +862,10 @@ button {
 
 .qm-app-row {
   display: grid;
-  grid-template-columns: minmax(180px, 0.42fr) minmax(0, 0.58fr);
-  gap: clamp(12px, 3vw, 48px);
-  align-items: baseline;
-  padding-block: clamp(22px, 3.2vw, 34px);
+  grid-template-columns: minmax(220px, 0.34fr) minmax(0, 0.44fr) minmax(170px, 0.22fr);
+  gap: clamp(16px, 3vw, 44px);
+  align-items: center;
+  padding-block: clamp(26px, 3.4vw, 38px);
   border-top: 1px solid rgba(143, 208, 224, 0.22);
 }
 
@@ -858,10 +873,29 @@ button {
   border-bottom: 1px solid rgba(143, 208, 224, 0.22);
 }
 
+.qm-app-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.qm-app-index {
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 2vw, 1.75rem);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  min-width: 2.1ch;
+  color: rgba(143, 208, 224, 0.55);
+  flex-shrink: 0;
+}
+
 .qm-app-name {
   font-family: var(--font-display);
   font-weight: 600;
   font-size: clamp(1.35rem, 2.2vw, 2rem);
+  line-height: 1.15;
   letter-spacing: -0.025em;
   color: var(--ice);
 }
@@ -870,7 +904,25 @@ button {
   font-size: clamp(0.96rem, 1.1vw, 1.06rem);
   color: rgba(244, 247, 248, 0.84);
   line-height: 1.58;
-  max-width: 52ch;
+  max-width: 58ch;
+}
+
+.qm-app-formats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.qm-app-format-tag {
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #DDF3F8;
+  background: rgba(143, 208, 224, 0.12);
+  border: 1px solid rgba(143, 208, 224, 0.26);
+  white-space: nowrap;
 }
 
 /* e) Volume — clean #F4F7F8 light section */
@@ -883,7 +935,18 @@ button {
   display: grid;
   grid-template-columns: minmax(0, 0.45fr) minmax(0, 0.55fr);
   gap: clamp(28px, 5vw, 72px);
-  align-items: center;
+  align-items: end;
+}
+
+.qm-volume-weight-picker {
+  margin-top: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.qm-volume-weight-picker .qm-pill-group {
+  margin-top: 0;
 }
 
 .qm-volume-readout {
@@ -992,7 +1055,7 @@ button {
   display: grid;
   grid-template-columns: minmax(0, 0.56fr) minmax(0, 0.44fr);
   gap: clamp(28px, 5vw, 72px);
-  align-items: start;
+  align-items: end;
 }
 
 .qm-quote-form {
@@ -1037,8 +1100,35 @@ button {
 }
 
 .qm-textarea {
-  resize: vertical;
-  min-height: 92px;
+  resize: none;
+  height: 136px;
+  line-height: 1.5;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(20, 24, 27, 0.26) transparent;
+}
+
+.qm-textarea::-webkit-scrollbar,
+.qm-preview-text::-webkit-scrollbar {
+  width: 7px;
+}
+
+.qm-textarea::-webkit-scrollbar-track,
+.qm-preview-text::-webkit-scrollbar-track {
+  background: transparent;
+  margin-block: 10px;
+}
+
+.qm-textarea::-webkit-scrollbar-thumb,
+.qm-preview-text::-webkit-scrollbar-thumb {
+  background-color: rgba(20, 24, 27, 0.22);
+  border-radius: 999px;
+}
+
+.qm-textarea::-webkit-scrollbar-thumb:hover,
+.qm-preview-text::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(20, 24, 27, 0.4);
 }
 
 .qm-quote-submit-row {
@@ -1054,8 +1144,15 @@ button {
   color: var(--graphite);
 }
 
+.qm-quote-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-bottom: 58px;
+}
+
 .qm-quote-preview-col {
-  padding: clamp(24px, 3.5vw, 36px);
+  padding: clamp(24px, 3.5vw, 34px);
   border-radius: 28px;
   background: #EAF2F5;
   border: 1px solid rgba(20, 24, 27, 0.09);
@@ -1075,6 +1172,80 @@ button {
   color: var(--graphite);
   white-space: pre-wrap;
   word-break: break-word;
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(20, 24, 27, 0.26) transparent;
+}
+
+.qm-preview-actions {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(20, 24, 27, 0.09);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.qm-quote-info-card {
+  padding: clamp(22px, 3vw, 30px);
+  border-radius: 26px;
+  background: #FFFFFF;
+  border: 1px solid rgba(20, 24, 27, 0.09);
+}
+
+.qm-quote-info-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: rgba(20, 24, 27, 0.72);
+  margin-bottom: 16px;
+}
+
+.qm-quote-info-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 20px;
+}
+
+.qm-quote-info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.qm-quote-info-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: rgba(20, 24, 27, 0.56);
+}
+
+.qm-quote-info-dd {
+  margin: 0;
+}
+
+.qm-quote-info-value {
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--graphite);
+  line-height: 1.4;
+}
+
+.qm-quote-info-link {
+  transition: color 0.18s ease, text-decoration-color 0.18s ease;
+  text-decoration: underline;
+  text-decoration-color: rgba(20, 24, 27, 0.25);
+  text-underline-offset: 3px;
+}
+
+.qm-quote-info-link:hover {
+  text-decoration-color: var(--graphite);
+}
+
+@media (max-width: 480px) {
+  .qm-quote-info-list {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* g) Rodapé — graphite #14181B */
@@ -1203,7 +1374,6 @@ button {
 }
 
 @media (max-width: 900px) {
-
   .qm-history-grid,
   .qm-purpose-values,
   .qm-lines-layout,
@@ -1211,6 +1381,20 @@ button {
   .qm-volume-layout,
   .qm-quote-layout {
     grid-template-columns: 1fr;
+  }
+
+  .qm-quote-side-col {
+    margin-bottom: 0;
+  }
+
+  .qm-app-row {
+    align-items: start;
+    gap: 12px;
+  }
+
+  .qm-app-formats {
+    justify-content: flex-start;
+    margin-top: 4px;
   }
 
   .qm-lines-visual {
@@ -1386,7 +1570,8 @@ button {
   .qm-pill-choice,
   .qm-mobile-menu-btn,
   .qm-footer-link,
-  a.qm-footer-contact-value {
+  a.qm-footer-contact-value,
+  a.qm-quote-info-value {
     min-height: 44px;
     display: inline-flex;
     align-items: center;

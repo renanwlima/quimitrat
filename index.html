@@ -8,33 +8,9 @@
       content="Quimitrat — Carvão ativado em volumes menores para sua operação."
     />
     <title>Quimitrat — Carvão Ativado</title>
-    <link rel="icon" type="image/png" href="/logo/favicon-dark.png?v=3" media="(prefers-color-scheme: dark)" />
-    <link rel="icon" type="image/png" href="/logo/favicon-light.png?v=3" media="(prefers-color-scheme: light)" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/logo/apple-touch-icon.png" />
-    <script>
-      (function () {
-        var mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
-        function syncFavicon(isDark) {
-          var icons = document.querySelectorAll('link[rel="icon"]');
-          for (var i = 0; i < icons.length; i += 1) {
-            icons[i].parentNode.removeChild(icons[i]);
-          }
-          var link = document.createElement('link');
-          link.rel = 'icon';
-          link.type = 'image/png';
-          link.href = isDark ? '/logo/favicon-dark.png?v=3' : '/logo/favicon-light.png?v=3';
-          document.head.appendChild(link);
-        }
-        if (mq) {
-          syncFavicon(mq.matches);
-          if (mq.addEventListener) {
-            mq.addEventListener('change', function (e) { syncFavicon(e.matches); });
-          } else if (mq.addListener) {
-            mq.addListener(function (e) { syncFavicon(e.matches); });
-          }
-        }
-      })();
-    </script>
+    <link rel="icon" type="image/png" sizes="32x32" href="/logo/favicon-32.png?v=7" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/logo/favicon.png?v=7" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/logo/apple-touch-icon.png?v=7" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

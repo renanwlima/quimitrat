@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { CONTENT } from '../content';
+import { scrollToSection } from '../utils/navigation';
 
 const LINE_PHOTOS = {
   granulado: {
@@ -39,16 +40,7 @@ export default function LinesSection({ selectedLine, onSelectLine, onUseInQuote 
 
   const handleApplyToQuote = (lineId) => {
     if (onUseInQuote) onUseInQuote(lineId);
-    const target = document.getElementById('orcamento');
-    if (!target) return;
-    const reduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!reduced && window.__lenis) {
-      window.__lenis.scrollTo(target, { duration: 1.0 });
-    } else {
-      target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth' });
-    }
+    scrollToSection('orcamento', { push: true });
   };
 
   return (

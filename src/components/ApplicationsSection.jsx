@@ -13,10 +13,22 @@ export default function ApplicationsSection() {
         </div>
 
         <ul className="qm-apps-rows">
-          {applications.items.map((app) => (
+          {applications.items.map((app, idx) => (
             <li key={app.id} className="qm-app-row">
-              <h3 className="qm-app-name">{app.name}</h3>
+              <div className="qm-app-title-wrap">
+                <span className="qm-app-index" aria-hidden="true">
+                  {String(idx + 1).padStart(2, '0')}
+                </span>
+                <h3 className="qm-app-name">{app.name}</h3>
+              </div>
               <p className="qm-app-desc">{app.description}</p>
+              <div className="qm-app-formats" aria-label={applications.formatsLabel}>
+                {app.formats.map((fmt) => (
+                  <span key={fmt} className="qm-app-format-tag">
+                    {fmt}
+                  </span>
+                ))}
+              </div>
             </li>
           ))}
         </ul>

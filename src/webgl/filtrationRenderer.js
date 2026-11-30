@@ -78,55 +78,50 @@ float noise(vec2 p) {
 
 void main() {
   vec2 worldUv = (vUv - 0.5) / uCamZoom + uCamCenter;
-  vec4 flow = texture2D(uFlowMap, clamp(worldUv, vec2(0.0), vec2(1.0)));
-  float clarity = flow.a;
+  vec2 flowAxis = (uIsPortrait > 0.5) ? vec2(0.0, 1.0) : vec2(1.0, 0.0);
+  float c0 = texture2D(uFlowMap, clamp(worldUv - flowAxis * 0.045, vec2(0.0), vec2(1.0))).a;
+  float c1 = texture2D(uFlowMap, clamp(worldUv - flowAxis * 0.022, vec2(0.0), vec2(1.0))).a;
+  float c2 = texture2D(uFlowMap, clamp(worldUv, vec2(0.0), vec2(1.0))).a;
+  float c3 = texture2D(uFlowMap, clamp(worldUv + flowAxis * 0.022, vec2(0.0), vec2(1.0))).a;
+  float c4 = texture2D(uFlowMap, clamp(worldUv + flowAxis * 0.045, vec2(0.0), vec2(1.0))).a;
+  float softClarity = (c0 + c1 + c2 + c3 + c4) * 0.2;
   float settledY = bandSettlement(worldUv.y, uBedSettle, uIsPortrait);
 
   vec3 richAmberEdge = vec3(0.851, 0.604, 0.243);
-  vec3 warmAmberMid  = vec3(0.910, 0.737, 0.447);
-  vec3 clearNearBed  = vec3(0.741, 0.910, 0.949);
   vec3 vividBlueEdge = vec3(0.310, 0.690, 0.816);
 
   float effClarity;
-  vec3 turbidCol;
-  vec3 clearCol;
+  vec3 turbidCol = richAmberEdge;
+  vec3 clearCol = vividBlueEdge;
   vec2 cUv = vec2(worldUv.x * uAspect, worldUv.y);
 
   if (uIsPortrait > 0.5) {
     float settledBand = bandSettlement(0.70, uBedSettle, 1.0);
     float distDown = max(0.0, worldUv.y - 0.70);
     float blueFront = smoothstep(distDown * 0.65, distDown * 0.65 + 0.35, settledBand);
-    effClarity = clarity * settledBand * blueFront * smoothstep(0.02, 0.96, uWaterReveal);
-
-    float topRamp = smoothstep(0.0, 0.55, worldUv.y);
-    turbidCol = mix(richAmberEdge, warmAmberMid, topRamp);
-
-    float botRamp = smoothstep(0.74, 1.0, worldUv.y);
-    clearCol = mix(clearNearBed, vividBlueEdge, botRamp);
+    effClarity = softClarity * settledBand * blueFront * smoothstep(0.02, 0.96, uWaterReveal);
 
     float causticA = noise(cUv * 7.5 + vec2(uTime * 0.14, -uTime * 0.28));
     float causticB = noise(cUv * 12.0 + vec2(-uTime * 0.16, -uTime * 0.42));
     float softCaustic = smoothstep(0.42, 0.82, causticA * 0.55 + causticB * 0.45);
-    clearCol += vec3(0.028, 0.042, 0.052) * softCaustic * smoothstep(0.55, 0.98, effClarity);
+    clearCol += vec3(0.022, 0.036, 0.046) * softCaustic * smoothstep(0.55, 0.98, effClarity);
   } else {
     float distRight = max(0.0, worldUv.x - 0.38);
     float blueFront = smoothstep(distRight * 0.55, distRight * 0.55 + 0.45, settledY);
-    effClarity = clarity * settledY * blueFront * smoothstep(0.02, 0.96, uWaterReveal);
-
-    float leftRamp = smoothstep(0.0, 0.34, worldUv.x);
-    turbidCol = mix(richAmberEdge, warmAmberMid, leftRamp);
-
-    float rightRamp = smoothstep(0.56, 1.0, worldUv.x);
-    clearCol = mix(clearNearBed, vividBlueEdge, rightRamp);
+    effClarity = softClarity * settledY * blueFront * smoothstep(0.02, 0.96, uWaterReveal);
 
     float causticA = noise(cUv * 7.5 + vec2(-uTime * 0.28, uTime * 0.14));
     float causticB = noise(cUv * 12.0 + vec2(-uTime * 0.42, -uTime * 0.16));
     float softCaustic = smoothstep(0.42, 0.82, causticA * 0.55 + causticB * 0.45);
-    clearCol += vec3(0.028, 0.042, 0.052) * softCaustic * smoothstep(0.55, 0.98, effClarity);
+    clearCol += vec3(0.022, 0.036, 0.046) * softCaustic * smoothstep(0.55, 0.98, effClarity);
   }
 
-  // Direct transition from warm amber to vivid blue behind the opaque carbon bed
-  float tClear = smoothstep(0.28, 0.72, effClarity);
+  // Wide, matte feathered transition across the full charcoal bed width (uniform outer amber & blue)
+  float tClear = clamp(
+    effClarity + (noise(cUv * 5.0) - 0.5) * 0.035 * (1.0 - abs(effClarity * 2.0 - 1.0)),
+    0.0,
+    1.0
+  );
   vec3 waterCol = mix(turbidCol, clearCol, tClear);
 
   vec3 graphite14 = vec3(0.0784, 0.0941, 0.1059); // #14181B
@@ -787,12 +782,7 @@ export class FiltrationRenderer {
 
     ctx.save();
     const isPortrait = Boolean(this.bed?.isPortrait);
-    const amberGrad = isPortrait
-      ? ctx.createLinearGradient(0, 0, 0, h)
-      : ctx.createLinearGradient(0, 0, w, 0);
-    amberGrad.addColorStop(0.0, '#D99A3E');
-    amberGrad.addColorStop(1.0, '#E8BC72');
-    ctx.fillStyle = amberGrad;
+    ctx.fillStyle = '#D99A3E';
     ctx.fillRect(0, 0, w, h);
 
     const blueAmt = Math.max(0, Math.min(1, (bedSettle - 0.15) / 0.85));
@@ -802,9 +792,8 @@ export class FiltrationRenderer {
         ? ctx.createLinearGradient(0, 0, 0, h)
         : ctx.createLinearGradient(0, 0, w, 0);
       grad.addColorStop(0.0, '#D99A3E');
-      grad.addColorStop(isPortrait ? 0.55 : 0.30, '#E8BC72');
-      grad.addColorStop(isPortrait ? 0.70 : 0.50, '#D2DBDF');
-      grad.addColorStop(isPortrait ? 0.80 : 0.66, '#BDE8F2');
+      grad.addColorStop(isPortrait ? 0.56 : 0.34, '#D99A3E');
+      grad.addColorStop(isPortrait ? 0.84 : 0.66, '#4FB0D0');
       grad.addColorStop(1.0, '#4FB0D0');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);

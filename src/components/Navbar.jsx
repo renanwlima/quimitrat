@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CONTENT } from '../content';
 import { PORTRAIT_MEDIA_QUERY } from '../webgl/grainBed';
+import { handleSectionLinkClick } from '../utils/navigation';
 
 export default function Navbar({ visible = true, theme = 'light' }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -202,14 +203,19 @@ export default function Navbar({ visible = true, theme = 'light' }) {
         }`}
       >
         <header className="qm-nav-float">
-          <a href="#topo" className="qm-brand" aria-label={`${brand} — início`}>
+          <a
+            href="/"
+            className="qm-brand"
+            aria-label={`${brand} — início`}
+            onClick={(e) => handleSectionLinkClick(e, 'topo', () => setMenuOpen(false))}
+          >
             <img
-              src="/logo/quimitrat-horizontal-light.png"
+              src="/logo/quimitrat-horizontal-light.png?v=7"
               alt={brand}
               className="qm-brand-logo qm-brand-logo--light"
             />
             <img
-              src="/logo/quimitrat-horizontal-dark.png"
+              src="/logo/quimitrat-horizontal-dark.png?v=7"
               alt=""
               aria-hidden="true"
               className="qm-brand-logo qm-brand-logo--dark"
@@ -218,13 +224,19 @@ export default function Navbar({ visible = true, theme = 'light' }) {
 
           <nav className="qm-nav-desktop" aria-label="Navegação principal">
             {nav.links.map((item) => (
-              <a key={item.href} href={item.href} className="qm-nav-link">
+              <a
+                key={item.href}
+                href={item.href}
+                className="qm-nav-link"
+                onClick={(e) => handleSectionLinkClick(e, item.href, () => setMenuOpen(false))}
+              >
                 {item.label}
               </a>
             ))}
             <a
-              href="#orcamento"
+              href="/orcamento"
               className={`qm-pill-cta ${isDark ? 'qm-pill-cta--on-dark' : ''}`}
+              onClick={(e) => handleSectionLinkClick(e, 'orcamento', () => setMenuOpen(false))}
             >
               {nav.ctaLabel}
             </a>
@@ -232,8 +244,9 @@ export default function Navbar({ visible = true, theme = 'light' }) {
 
           <div className="qm-nav-mobile-controls">
             <a
-              href="#orcamento"
+              href="/orcamento"
               className={`qm-pill-cta ${isDark ? 'qm-pill-cta--on-dark' : ''}`}
+              onClick={(e) => handleSectionLinkClick(e, 'orcamento', () => setMenuOpen(false))}
             >
               {nav.mobileCtaLabel}
             </a>
@@ -259,12 +272,15 @@ export default function Navbar({ visible = true, theme = 'light' }) {
               <a
                 key={item.href}
                 href={item.href}
-                onClick={() => setMenuOpen(false)}
+                onClick={(e) => handleSectionLinkClick(e, item.href, () => setMenuOpen(false))}
               >
                 {item.label}
               </a>
             ))}
-            <a href="#orcamento" onClick={() => setMenuOpen(false)}>
+            <a
+              href="/orcamento"
+              onClick={(e) => handleSectionLinkClick(e, 'orcamento', () => setMenuOpen(false))}
+            >
               {nav.ctaLabel}
             </a>
           </nav>

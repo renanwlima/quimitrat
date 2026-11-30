@@ -1,24 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import { CONTENT } from '../content';
 
-function formatVolumeText(sackCount, exampleWeightKg) {
+function formatVolumeText(sackCount, sackWeightKg) {
   if (!sackCount || sackCount <= 0) return '';
   const unit = sackCount === 1 ? 'saco' : 'sacos';
-  return `${sackCount} ${unit} (~${sackCount * exampleWeightKg} kg — exemplo)`;
+  return `${sackCount} ${unit} de ${sackWeightKg} kg (${sackCount * sackWeightKg} kg)`;
 }
 
-export default function QuoteSection({ selectedLine, onSelectLine, sackCount }) {
-  const { lines, quote, volume } = CONTENT;
+export default function QuoteSection({ selectedLine, onSelectLine, sackCount, sackWeightKg = 25 }) {
+  const { lines, quote } = CONTENT;
   const [name, setName] = useState('');
   const [volumeText, setVolumeText] = useState(() =>
-    formatVolumeText(sackCount, volume.exampleWeightKg)
+    formatVolumeText(sackCount, sackWeightKg)
   );
   const [notes, setNotes] = useState('');
   const [copyState, setCopyState] = useState('idle'); // idle | copied | manual
 
   useEffect(() => {
-    setVolumeText(formatVolumeText(sackCount, volume.exampleWeightKg));
-  }, [sackCount, volume.exampleWeightKg]);
+    setVolumeText(formatVolumeText(sackCount, sackWeightKg));
+  }, [sackCount, sackWeightKg]);
 
   const activeLineObj = lines.items.find((l) => l.id === selectedLine) || lines.items[0];
 
@@ -29,6 +29,11 @@ export default function QuoteSection({ selectedLine, onSelectLine, sackCount }) 
     `- Volume estimado: ${volumeText.trim() || 'A definir'}`,
     `- Aplicação / observação: ${notes.trim() || quote.defaultNotesLabel}`,
   ].join('\n');
+
+  const whatsappHref = `https://wa.me/5541991170888?text=${encodeURIComponent(readyMessage)}`;
+  const emailHref = `mailto:quimitrat@gmail.com?subject=${encodeURIComponent(
+    quote.emailSubject
+  )}&body=${encodeURIComponent(readyMessage)}`;
 
   const handleCopy = async (e) => {
     e.preventDefault();
@@ -127,8 +132,8 @@ export default function QuoteSection({ selectedLine, onSelectLine, sackCount }) 
                 </label>
                 <textarea
                   id="qm-notes"
-                  rows={3}
                   className="qm-input qm-textarea"
+                  data-lenis-prevent
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder={quote.fields.notesPlaceholder}
@@ -153,9 +158,51 @@ export default function QuoteSection({ selectedLine, onSelectLine, sackCount }) 
             </form>
           </div>
 
-          <div className="qm-quote-preview-col">
-            <p className="qm-preview-title">{quote.previewTitle}</p>
-            <pre className="qm-preview-text">{readyMessage}</pre>
+          <div className="qm-quote-side-col">
+            <div className="qm-quote-preview-col">
+              <p className="qm-preview-title">{quote.previewTitle}</p>
+              <pre className="qm-preview-text" data-lenis-prevent>
+                {readyMessage}
+              </pre>
+              <div className="qm-preview-actions">
+                <a
+                  href={whatsappHref}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="qm-pill-cta"
+                >
+                  {quote.whatsappButton}
+                </a>
+                <a href={emailHref} className="qm-pill-ghost">
+                  {quote.emailButton}
+                </a>
+              </div>
+            </div>
+
+            <div className="qm-quote-info-card">
+              <p className="qm-quote-info-title">{quote.infoTitle}</p>
+              <dl className="qm-quote-info-list">
+                {quote.infoItems.map((item) => (
+                  <div key={item.label} className="qm-quote-info-item">
+                    <dt className="qm-quote-info-label">{item.label}</dt>
+                    <dd className="qm-quote-info-dd">
+                      {item.href ? (
+                        <a
+                          href={item.href}
+                          className="qm-quote-info-value qm-quote-info-link"
+                          target={item.href.startsWith('http') ? '_blank' : undefined}
+                          rel={item.href.startsWith('http') ? 'noreferrer' : undefined}
+                        >
+                          {item.value}
+                        </a>
+                      ) : (
+                        <span className="qm-quote-info-value">{item.value}</span>
+                      )}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
           </div>
         </div>
       </div>

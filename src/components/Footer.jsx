@@ -1,5 +1,6 @@
 import React from 'react';
 import { CONTENT } from '../content';
+import { handleSectionLinkClick } from '../utils/navigation';
 
 export default function Footer() {
   const { brand, nav, footer } = CONTENT;
@@ -30,11 +31,20 @@ export default function Footer() {
 
           <nav className="qm-footer-nav" aria-label="Links do rodapé">
             {nav.links.map((link) => (
-              <a key={link.href} href={link.href} className="qm-footer-link">
+              <a
+                key={link.href}
+                href={link.href}
+                className="qm-footer-link"
+                onClick={(e) => handleSectionLinkClick(e, link.href)}
+              >
                 {link.label}
               </a>
             ))}
-            <a href="#orcamento" className="qm-footer-link">
+            <a
+              href="/orcamento"
+              className="qm-footer-link"
+              onClick={(e) => handleSectionLinkClick(e, 'orcamento')}
+            >
               {nav.ctaLabel}
             </a>
           </nav>
@@ -42,7 +52,7 @@ export default function Footer() {
 
         <div className="qm-footer-bottom">
           <img
-            src="/logo/quimitrat-horizontal-dark.png"
+            src="/logo/quimitrat-footer-dark.png?v=8"
             alt={brand}
             className="qm-footer-logo"
             loading="lazy"
